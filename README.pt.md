@@ -8,11 +8,11 @@ Várias contas de qualquer site em uma só janela, cada uma com sua própria ses
 
 [English](README.md) · [Español](README.es.md) · **Português**
 
-<a href="https://github.com/chaska-dev/lente/releases/latest/download/Lente-Setup.exe"><img src="docs/baixar.svg" alt="Baixar para Windows"></a>
+<a href="https://github.com/chaska-dev/lente/releases/latest/download/Lente-Setup.exe"><img src="docs/pt/download.svg" alt="Baixar para Windows"></a>
 
 Grátis e de código aberto · Windows 10 e 11 de 64 bits · [Todas as versões](https://github.com/chaska-dev/lente/releases/latest)
 
-<img src="docs/cuatro-paginas.png" width="860" alt="Quatro contas ao mesmo tempo no Lente">
+<img src="docs/pt/four-accounts.png" width="860" alt="Quatro contas ao mesmo tempo no Lente">
 
 </div>
 
@@ -24,12 +24,13 @@ Grátis e de código aberto · Windows 10 e 11 de 64 bits · [Todas as versões]
 - **Leve.** O app usa cerca de 13 MB de memória, mais o que cada página precisar. As contas que você não está vendo são suspensas após 5 minutos e mantêm a sessão; você escolhe o tempo.
 - **Lista do seu jeito.** Pastas coloridas, separadores, foto própria e o logo do site no canto que preferir.
 - **Tema claro ou escuro**, ou o mesmo do Windows.
+- **Em inglês, espanhol e português.** Usa o idioma do Windows, e você pode mudá-lo nos ajustes.
 - **Atualiza sozinho** quando você pede: avisa no topo e são dois cliques.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/arrastrar.png" alt="Arraste uma conta e as outras abrem espaço"></td>
-<td width="50%"><img src="docs/agregar.png" alt="Adicione uma conta de qualquer site"></td>
+<td width="50%"><img src="docs/pt/drag.png" alt="Arraste uma conta e as outras abrem espaço"></td>
+<td width="50%"><img src="docs/pt/add.png" alt="Adicione uma conta de qualquer site"></td>
 </tr>
 <tr>
 <td align="center">Arraste uma conta e as outras abrem espaço</td>
@@ -37,7 +38,7 @@ Grátis e de código aberto · Windows 10 e 11 de 64 bits · [Todas as versões]
 </tr>
 </table>
 
-<div align="center"><img src="docs/oscuro.png" width="720" alt="Tema escuro"><br>Tema escuro</div>
+<div align="center"><img src="docs/pt/dark.png" width="720" alt="Tema escuro"><br>Tema escuro</div>
 
 *As contas e páginas das capturas são inventadas.*
 
@@ -62,7 +63,7 @@ Não automatiza nada: não é um bot nem oculta seu IP.
 
 ## Limites
 
-- Só Windows e, por enquanto, a interface está só em espanhol.
+- Só Windows.
 - O formato celular mostra o site móvel, não o app.
 - Ao voltar a uma conta suspensa a página recarrega: o texto não enviado se perde e, enquanto isso, ela não recebe avisos.
 - Alguns sites, como o Google, podem recusar o login dentro de outro app.

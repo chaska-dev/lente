@@ -32,12 +32,13 @@ use crate::{
         Account, AccountDraft, Config, GroupColor, GroupStyle, LogoSource, Place, Row, SiteLogo,
         Theme, ViewMode, parse_url,
     },
+    language::{self, Language, tr},
     picture::{self, Kind, Picture},
     split::{Division, EMPTY, MAX_PAGES, Rect, Split},
     ui::{
-        AccountForm, DividerView, Drag, DropPlace, GroupForm, GroupItem, GroupMember, ListRow,
-        Logic, LogoKind, LogoPlace, MainWindow, Mini, PageDivision, PaneView, Panel, RowKind,
-        Sites, ThemeChoice, UpdateState,
+        AccountForm, DividerView, Drag, DropPlace, GroupForm, GroupItem, GroupMember,
+        LanguageChoice, ListRow, Logic, LogoKind, LogoPlace, MainWindow, Mini, PageDivision,
+        PaneView, Panel, RowKind, Sites, ThemeChoice, UpdateState,
     },
     update::{self, Release},
 };
@@ -132,6 +133,7 @@ struct App {
 /// was an update.
 pub fn run(data_dir: PathBuf, config: Config) -> Result<Option<PathBuf>, PlatformError> {
     let window = MainWindow::new()?;
+    language::apply_to_window();
     window.set_version(env!("CARGO_PKG_VERSION").into());
     window.set_data_path(data_dir.display().to_string().into());
 
@@ -247,6 +249,7 @@ fn connect(window: &MainWindow, app: &Rc<RefCell<App>>) {
     on!(on_save_group, save_group, form);
     on!(on_delete_group, delete_group, id);
     on!(on_set_theme, set_theme, theme);
+    on!(on_set_language, set_language, language);
     on!(on_set_logo_place, set_logo_place, place);
     on!(on_set_inside, set_inside, index, inside);
     on!(on_update, update);
@@ -267,9 +270,13 @@ fn connect(window: &MainWindow, app: &Rc<RefCell<App>>) {
         }
     });
     let weak = Rc::downgrade(app);
-    window.on_choose_photo(move || choose_picture(&weak, "Elegir foto", App::set_photo));
+    window.on_choose_photo(move || {
+        choose_picture(&weak, ["Elegir foto", "Choose photo", "Escolher foto"], App::set_photo)
+    });
     let weak = Rc::downgrade(app);
-    window.on_choose_logo(move || choose_picture(&weak, "Elegir logo", App::set_own_logo));
+    window.on_choose_logo(move || {
+        choose_picture(&weak, ["Elegir logo", "Choose logo", "Escolher logo"], App::set_own_logo)
+    });
     let weak = Rc::downgrade(app);
     window.global::<Drag>().on_dropped(move |id, target, place| {
         if let Some(app) = weak.upgrade() {
@@ -322,14 +329,14 @@ fn connect(window: &MainWindow, app: &Rc<RefCell<App>>) {
 }
 
 /// Asks for a picture and hands it to the app.
-fn choose_picture(app: &Weak<RefCell<App>>, title: &'static str, done: fn(&mut App, &Path)) {
+fn choose_picture(app: &Weak<RefCell<App>>, title: [&'static str; 3], done: fn(&mut App, &Path)) {
     let Some(app) = app.upgrade() else { return };
     // `App` must stay free while the dialog is open: the window keeps working behind it.
     let choice = slint::spawn_local(async move {
         let window = app.borrow().window.clone_strong();
         let mut dialog = rfd::AsyncFileDialog::new()
-            .set_title(title)
-            .add_filter("Imágenes", &picture::EXTENSIONS);
+            .set_title(tr(title))
+            .add_filter(tr(["Imágenes", "Pictures", "Imagens"]), &picture::EXTENSIONS);
         if let Ok(parent) = window.window().winit_window().await {
             dialog = dialog.set_parent(&*parent);
         }
@@ -365,7 +372,17 @@ impl App {
         self.hide_pages_except(&self.split.pages.clone());
         for (id, rect) in self.split.pages.clone().into_iter().zip(self.split.rects()) {
             if let Err(error) = self.open(id, rect) {
-                self.window.set_error(format!("No se pudo abrir la cuenta: {error}").into());
+                self.window.set_error(
+                    format!(
+                        "{}: {error}",
+                        tr([
+                            "No se pudo abrir la cuenta",
+                            "Could not open the account",
+                            "Não foi possível abrir a conta"
+                        ])
+                    )
+                    .into(),
+                );
             }
         }
         self.refresh_list();
@@ -492,7 +509,11 @@ impl App {
             .with_winit_window(|window| {
                 Page::open(window, &mut self.context, options, on_logo, on_focus)
             })
-            .ok_or("la ventana todavía no está lista")??;
+            .ok_or(tr([
+                "la ventana todavía no está lista",
+                "the window is not ready yet",
+                "a janela ainda não está pronta",
+            ]))??;
         self.pages.insert(id, LoadedPage { page, hidden_since: None });
         Ok(())
     }
@@ -508,7 +529,17 @@ impl App {
             return;
         }
         if let Err(error) = picture.save(&self.data_dir, Kind::SiteLogo, id) {
-            self.window.set_error(format!("No se pudo guardar el logo del sitio: {error}").into());
+            self.window.set_error(
+                format!(
+                    "{}: {error}",
+                    tr([
+                        "No se pudo guardar el logo del sitio",
+                        "Could not save the site's logo",
+                        "Não foi possível salvar o logo do site"
+                    ])
+                )
+                .into(),
+            );
         }
         self.logos.insert(id, picture.into());
         self.refresh_list();
@@ -517,7 +548,17 @@ impl App {
     fn remove_site_logo(&mut self, id: i32) {
         self.logos.remove(&id);
         if let Err(error) = Picture::delete(&self.data_dir, Kind::SiteLogo, id) {
-            self.window.set_error(format!("No se pudo borrar el logo del sitio: {error}").into());
+            self.window.set_error(
+                format!(
+                    "{}: {error}",
+                    tr([
+                        "No se pudo borrar el logo del sitio",
+                        "Could not delete the site's logo",
+                        "Não foi possível excluir o logo do site"
+                    ])
+                )
+                .into(),
+            );
         }
     }
 
@@ -657,9 +698,17 @@ impl App {
                 self.window.set_error(Default::default());
                 self.photo_change = PhotoChange::Set(photo);
             }
-            Err(error) => {
-                self.window.set_error(format!("No se pudo abrir la foto: {error}").into())
-            }
+            Err(error) => self.window.set_error(
+                format!(
+                    "{}: {error}",
+                    tr([
+                        "No se pudo abrir la foto",
+                        "Could not open the photo",
+                        "Não foi possível abrir a foto"
+                    ])
+                )
+                .into(),
+            ),
         }
     }
 
@@ -674,9 +723,17 @@ impl App {
                 self.window.set_error(Default::default());
                 self.new_logo = Some(logo);
             }
-            Err(error) => {
-                self.window.set_error(format!("No se pudo abrir el logo: {error}").into())
-            }
+            Err(error) => self.window.set_error(
+                format!(
+                    "{}: {error}",
+                    tr([
+                        "No se pudo abrir el logo",
+                        "Could not open the logo",
+                        "Não foi possível abrir o logo"
+                    ])
+                )
+                .into(),
+            ),
         }
     }
 
@@ -685,7 +742,17 @@ impl App {
         self.own_logos.insert(id, logo.to_slint());
         self.refresh_list();
         if let Err(error) = logo.save(&self.data_dir, Kind::OwnLogo, id) {
-            self.window.set_error(format!("No se pudo guardar el logo: {error}").into());
+            self.window.set_error(
+                format!(
+                    "{}: {error}",
+                    tr([
+                        "No se pudo guardar el logo",
+                        "Could not save the logo",
+                        "Não foi possível salvar o logo"
+                    ])
+                )
+                .into(),
+            );
         }
     }
 
@@ -712,7 +779,17 @@ impl App {
         };
         self.refresh_list();
         if let Err(error) = result {
-            self.window.set_error(format!("No se pudo guardar la foto: {error}").into());
+            self.window.set_error(
+                format!(
+                    "{}: {error}",
+                    tr([
+                        "No se pudo guardar la foto",
+                        "Could not save the photo",
+                        "Não foi possível salvar a foto"
+                    ])
+                )
+                .into(),
+            );
         }
     }
 
@@ -773,7 +850,15 @@ impl App {
         let profile = account.profile();
         if let Err(error) = self.delete_profile(id, &profile) {
             return self.window.set_error(
-                format!("No se pudieron borrar los datos de la cuenta: {error}").into(),
+                format!(
+                    "{}: {error}",
+                    tr([
+                        "No se pudieron borrar los datos de la cuenta",
+                        "Could not delete the account's data",
+                        "Não foi possível excluir os dados da conta"
+                    ])
+                )
+                .into(),
             );
         }
         self.last_urls.remove(&id);
@@ -783,7 +868,17 @@ impl App {
         self.remove_site_logo(id);
         self.own_logos.remove(&id);
         if let Err(error) = Picture::delete(&self.data_dir, Kind::OwnLogo, id) {
-            self.window.set_error(format!("No se pudo borrar el logo: {error}").into());
+            self.window.set_error(
+                format!(
+                    "{}: {error}",
+                    tr([
+                        "No se pudo borrar el logo",
+                        "Could not delete the logo",
+                        "Não foi possível excluir o logo"
+                    ])
+                )
+                .into(),
+            );
         }
         self.photo_change = PhotoChange::Remove;
         self.save_photo(id);
@@ -807,7 +902,11 @@ impl App {
                     };
                     Page::open(window, &mut self.context, options, |_, _| {}, || {})
                 })
-                .ok_or("la ventana todavía no está lista")??,
+                .ok_or(tr([
+                    "la ventana todavía no está lista",
+                    "the window is not ready yet",
+                    "a janela ainda não está pronta",
+                ]))??,
         };
         page.delete_profile()
     }
@@ -883,7 +982,14 @@ impl App {
     fn save_group(&mut self, form: GroupForm) {
         let name = form.name.trim();
         if name.is_empty() {
-            return self.window.set_error("Escribe un nombre para el grupo.".into());
+            return self.window.set_error(
+                tr([
+                    "Escribe un nombre para el grupo.",
+                    "Type a name for the group.",
+                    "Escreva um nome para o grupo.",
+                ])
+                .into(),
+            );
         }
         let style = if form.folder { GroupStyle::Folder } else { GroupStyle::Separator };
         let color = GroupColor::ALL.get(form.color as usize).copied().unwrap_or_default();
@@ -968,7 +1074,10 @@ impl App {
             self.window.hide().map_err(|error| error.to_string())
         });
         if let Err(error) = result {
-            self.update_failed(&format!("No se pudo instalar: {error}"));
+            self.update_failed(&format!(
+                "{}: {error}",
+                tr(["No se pudo instalar", "Could not install", "Não foi possível instalar"])
+            ));
         }
     }
 
@@ -1027,6 +1136,18 @@ impl App {
             }
         });
         waiting.expect("the app runs inside the event loop");
+    }
+
+    fn set_language(&mut self, language: LanguageChoice) {
+        self.config.language = match language {
+            LanguageChoice::System => Language::System,
+            LanguageChoice::English => Language::English,
+            LanguageChoice::Spanish => Language::Spanish,
+            LanguageChoice::Portuguese => Language::Portuguese,
+        };
+        language::choose(self.config.language);
+        language::apply_to_window();
+        self.save();
     }
 
     fn set_theme(&mut self, theme: ThemeChoice) {
@@ -1089,6 +1210,12 @@ impl App {
             Theme::Light => ThemeChoice::Light,
             Theme::Dark => ThemeChoice::Dark,
         });
+        self.window.set_language(match self.config.language {
+            Language::System => LanguageChoice::System,
+            Language::English => LanguageChoice::English,
+            Language::Spanish => LanguageChoice::Spanish,
+            Language::Portuguese => LanguageChoice::Portuguese,
+        });
         self.window.set_notify_updates(self.config.notify_updates);
         self.window.set_panel(Panel::Settings);
     }
@@ -1100,7 +1227,17 @@ impl App {
 
     fn save(&self) {
         if let Err(error) = self.config.save(&self.data_dir) {
-            self.window.set_error(format!("No se pudieron guardar los cambios: {error}").into());
+            self.window.set_error(
+                format!(
+                    "{}: {error}",
+                    tr([
+                        "No se pudieron guardar los cambios",
+                        "Could not save the changes",
+                        "Não foi possível salvar as alterações"
+                    ])
+                )
+                .into(),
+            );
         }
     }
 

@@ -26,7 +26,7 @@ use wry::{
     dpi::{PhysicalPosition, PhysicalSize},
 };
 
-use crate::config::ViewMode;
+use crate::{config::ViewMode, language::tr};
 
 type Error = Box<dyn std::error::Error>;
 
@@ -189,7 +189,12 @@ impl Page {
             // Windows owns the region from here on, unless the call fails.
             if SetWindowRgn(container, Some(shape), true) == 0 {
                 let _ = DeleteObject(shape.into());
-                return Err("Windows no pudo dar forma a la página".into());
+                return Err(tr([
+                    "Windows no pudo dar forma a la página",
+                    "Windows could not shape the page",
+                    "O Windows não conseguiu dar forma à página",
+                ])
+                .into());
             }
         }
         Ok(())

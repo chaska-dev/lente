@@ -2,6 +2,7 @@ import { AboutSlint, Palette, ScrollView } from "std-widgets.slint";
 
 export enum Panel { page, account, group, settings }
 export enum ThemeChoice { system, light, dark }
+export enum LanguageChoice { system, english, spanish, portuguese }
 export enum LogoPlace { top-left, top-right, bottom-left, bottom-right, hidden }
 export enum LogoKind { site, own, none }
 export enum DropPlace { nowhere, before, into, after }
@@ -85,6 +86,7 @@ export struct AccountForm {
 struct SuspendOption { name: string, minutes: int }
 struct DivisionOption { name: string, division: PageDivision }
 struct ThemeOption { name: string, theme: ThemeChoice }
+struct LanguageOption { name: string, language: LanguageChoice }
 
 export struct Site {
     name: string,
@@ -410,7 +412,7 @@ component AccountButton inherits Pressable {
     in property <LogoPlace> logo-place;
 
     border-radius: 12px;
-    label: item.name + (item.loaded ? ", activa" : ", suspendida");
+    label: item.loaded ? @tr("{}, activa", item.name) : @tr("{}, suspendida", item.name);
     background: selected ? Brand.glass : self.hovered || item.on-screen ? Brand.fill : transparent;
     draggable: true;
     drag-item: item;
@@ -441,7 +443,7 @@ component AccountButton inherits Pressable {
 // Looks like the next account of the list, still empty.
 component AddButton inherits Pressable {
     border-radius: 12px;
-    label: "Agregar cuenta";
+    label: @tr("Agregar cuenta");
     background: self.hovered ? Brand.fill : transparent;
 
     VerticalLayout {
@@ -464,7 +466,7 @@ component AddButton inherits Pressable {
                 }
             }
         }
-        Text { text: "Agregar"; font-size: 11px; color: Brand.dim; horizontal-alignment: center; }
+        Text { text: @tr("Agregar"); font-size: 11px; color: Brand.dim; horizontal-alignment: center; }
     }
 }
 
@@ -481,7 +483,7 @@ component FolderIcon inherits Rectangle {
 component NewGroupButton inherits Pressable {
     width: 34px;
     height: 34px;
-    label: "Nuevo grupo";
+    label: @tr("Nuevo grupo");
     background: self.hovered ? Brand.fill : transparent;
 
     FolderIcon { tint: Brand.ink; }
@@ -493,7 +495,7 @@ component SeparatorTitle inherits Pressable {
 
     height: 26px;
     border-radius: 8px;
-    label: "Editar separación " + item.name;
+    label: @tr("Editar separación {}", item.name);
     background: self.hovered ? Brand.fill : transparent;
     draggable: true;
     drag-item: item;
@@ -542,7 +544,7 @@ component FolderButton inherits Pressable {
     in property <ListRow> item;
 
     border-radius: 14px;
-    label: item.name + (item.open ? ", cerrar carpeta" : ", abrir carpeta");
+    label: item.open ? @tr("{}, cerrar carpeta", item.name) : @tr("{}, abrir carpeta", item.name);
     background: item.holds-selected && !item.open ? Brand.glass
         : self.hovered ? Brand.fill : transparent;
     draggable: true;
@@ -626,7 +628,7 @@ component RowView inherits Rectangle {
         }
         if !is-account: ContextMenuArea {
             Menu {
-                MenuItem { title: "Editar grupo"; activated => { root.edit-group(); } }
+                MenuItem { title: @tr("Editar grupo"); activated => { root.edit-group(); } }
             }
             VerticalLayout {
                 if item.kind == RowKind.folder: FolderButton {
@@ -733,7 +735,7 @@ component Pane inherits Rectangle {
         y: 2px;
         width: parent.width - 4px;
         height: 30px;
-        label: empty ? "Página nueva" : pane.item.name;
+        label: empty ? @tr("Página nueva") : pane.item.name;
         draggable: !empty;
         is-page: true;
         drag-item: pane.item;
@@ -758,7 +760,7 @@ component Pane inherits Rectangle {
                 }
             }
             Text {
-                text: empty ? "Página nueva" : pane.item.name;
+                text: empty ? @tr("Página nueva") : pane.item.name;
                 font-size: 12px;
                 font-weight: 600;
                 color: Brand.ink;
@@ -770,7 +772,7 @@ component Pane inherits Rectangle {
                 alignment: center;
                 IconButton {
                     icon: Icons.close;
-                    label: "Cerrar " + pane.item.name;
+                    label: @tr("Cerrar {}", pane.item.name);
                     small: true;
                     clicked => { root.close(); }
                 }
@@ -806,7 +808,7 @@ component Pane inherits Rectangle {
     }
     if empty: Text {
         width: parent.width - 32px;
-        text: "Elige una cuenta de la lista o arrástrala hasta aquí.";
+        text: @tr("Elige una cuenta de la lista o arrástrala hasta aquí.");
         color: Brand.dim;
         wrap: word-wrap;
         horizontal-alignment: center;
@@ -883,14 +885,14 @@ component TitleBar inherits Rectangle {
     private property <string> hint;
     private property <[DivisionOption]> none: [];
     private property <[DivisionOption]> halves: [
-        { name: "Lado a lado", division: PageDivision.columns },
-        { name: "Una sobre otra", division: PageDivision.rows },
+        { name: @tr("Lado a lado"), division: PageDivision.columns },
+        { name: @tr("Una sobre otra"), division: PageDivision.rows },
     ];
     private property <[DivisionOption]> thirds: [
-        { name: "Dos arriba", division: PageDivision.two-top },
-        { name: "Dos abajo", division: PageDivision.two-bottom },
-        { name: "Dos a la izquierda", division: PageDivision.two-left },
-        { name: "Dos a la derecha", division: PageDivision.two-right },
+        { name: @tr("Dos arriba"), division: PageDivision.two-top },
+        { name: @tr("Dos abajo"), division: PageDivision.two-bottom },
+        { name: @tr("Dos a la izquierda"), division: PageDivision.two-left },
+        { name: @tr("Dos a la derecha"), division: PageDivision.two-right },
     ];
 
     height: 42px;
@@ -919,7 +921,7 @@ component TitleBar inherits Rectangle {
                 alignment: center;
                 IconButton {
                     icon: Icons.back;
-                    label: "Atrás";
+                    label: @tr("Atrás");
                     clicked => { root.back(); }
                     changed hovered => { root.hint = self.hovered ? self.label : ""; }
                 }
@@ -928,7 +930,7 @@ component TitleBar inherits Rectangle {
                 alignment: center;
                 IconButton {
                     icon: Icons.reload;
-                    label: "Recargar";
+                    label: @tr("Recargar");
                     clicked => { root.reload(); }
                     changed hovered => { root.hint = self.hovered ? self.label : ""; }
                 }
@@ -937,7 +939,7 @@ component TitleBar inherits Rectangle {
                 alignment: center;
                 IconButton {
                     icon: Icons.desktop;
-                    label: "Ver como PC";
+                    label: @tr("Ver como PC");
                     primary: !mobile;
                     clicked => { root.set-mobile(false); }
                     changed hovered => { root.hint = self.hovered ? self.label : ""; }
@@ -947,7 +949,7 @@ component TitleBar inherits Rectangle {
                 alignment: center;
                 IconButton {
                     icon: Icons.phone;
-                    label: "Ver como celular";
+                    label: @tr("Ver como celular");
                     primary: mobile;
                     clicked => { root.set-mobile(true); }
                     changed hovered => { root.hint = self.hovered ? self.label : ""; }
@@ -957,7 +959,7 @@ component TitleBar inherits Rectangle {
                 alignment: center;
                 IconButton {
                     icon: Icons.suspend;
-                    label: "Suspender";
+                    label: @tr("Suspender");
                     clicked => { root.suspend(); }
                     changed hovered => { root.hint = self.hovered ? self.label : ""; }
                 }
@@ -966,7 +968,7 @@ component TitleBar inherits Rectangle {
                 alignment: center;
                 IconButton {
                     icon: Icons.edit;
-                    label: "Editar cuenta";
+                    label: @tr("Editar cuenta");
                     clicked => { root.edit(); }
                     changed hovered => { root.hint = self.hovered ? self.label : ""; }
                 }
@@ -983,7 +985,7 @@ component TitleBar inherits Rectangle {
                 alignment: center;
                 IconButton {
                     icon: Icons.add-page;
-                    label: "Agregar otra página";
+                    label: @tr("Agregar otra página");
                     clicked => { root.add-page(); }
                     changed hovered => { root.hint = self.hovered ? self.label : ""; }
                 }
@@ -1002,7 +1004,7 @@ component TitleBar inherits Rectangle {
         // The name of the button under the pointer goes here too: a floating tip would end up
         // behind the web page.
         Text {
-            text: hint != "" ? hint : browsing ? name : pages > 1 ? "Página nueva" : "Lente";
+            text: hint != "" ? hint : browsing ? name : pages > 1 ? @tr("Página nueva") : "Lente";
             font-size: 13px;
             font-weight: 600;
             color: hint != "" ? Brand.dim : Brand.ink;
@@ -1017,28 +1019,28 @@ component TitleBar inherits Rectangle {
             HorizontalLayout {
                 spacing: 2px;
                 UpdatePill {
-                    label: update-state == UpdateState.ready ? "Reiniciar para actualizar"
-                        : update-state == UpdateState.downloading ? "Descargando…"
-                        : update-state == UpdateState.failed ? "No se pudo actualizar. Reintentar"
-                        : "Actualizar a " + update-version;
+                    label: update-state == UpdateState.ready ? @tr("Reiniciar para actualizar")
+                        : update-state == UpdateState.downloading ? @tr("Descargando…")
+                        : update-state == UpdateState.failed ? @tr("No se pudo actualizar. Reintentar")
+                        : @tr("Actualizar a {}", update-version);
                     clicked => { root.update(); }
                 }
                 if update-state == UpdateState.available || update-state == UpdateState.failed: IconButton {
                     icon: Icons.close;
-                    label: "No volver a mostrar esta versión";
+                    label: @tr("No volver a mostrar esta versión");
                     small: true;
                     clicked => { root.dismiss-update(); }
                 }
             }
         }
         HorizontalLayout {
-            WindowButton { icon: Icons.minimize; label: "Minimizar"; clicked => { root.minimize(); } }
+            WindowButton { icon: Icons.minimize; label: @tr("Minimizar"); clicked => { root.minimize(); } }
             WindowButton {
                 icon: maximized ? Icons.restore : Icons.maximize;
-                label: maximized ? "Restaurar" : "Maximizar";
+                label: maximized ? @tr("Restaurar") : @tr("Maximizar");
                 clicked => { root.toggle-maximized(); }
             }
-            WindowButton { icon: Icons.close; label: "Cerrar"; danger: true; clicked => { root.close(); } }
+            WindowButton { icon: Icons.close; label: @tr("Cerrar"); danger: true; clicked => { root.close(); } }
         }
     }
 }
@@ -1060,10 +1062,10 @@ component Field inherits Rectangle {
 
     ContextMenuArea {
         Menu {
-            MenuItem { title: "Cortar"; activated => { input.cut(); } }
-            MenuItem { title: "Copiar"; activated => { input.copy(); } }
-            MenuItem { title: "Pegar"; activated => { input.paste(); } }
-            MenuItem { title: "Seleccionar todo"; activated => { input.select-all(); } }
+            MenuItem { title: @tr("Cortar"); activated => { input.cut(); } }
+            MenuItem { title: @tr("Copiar"); activated => { input.copy(); } }
+            MenuItem { title: @tr("Pegar"); activated => { input.paste(); } }
+            MenuItem { title: @tr("Seleccionar todo"); activated => { input.select-all(); } }
         }
 
         Rectangle {
@@ -1255,7 +1257,7 @@ component PreviewPane inherits Rectangle {
         padding: 20px;
         spacing: 16px;
         alignment: center;
-        Label { text: "Así va a quedar"; horizontal-alignment: center; }
+        Label { text: @tr("Así va a quedar"); horizontal-alignment: center; }
         @children
     }
 }
@@ -1297,7 +1299,7 @@ component AccountPanel inherits HorizontalLayout {
     // The chosen site. One past the last is any other link.
     private property <int> site: 0;
     private property <bool> other: form.id != 0 || site == Sites.all.length;
-    private property <string> shown-name: form.name != "" ? form.name : other ? "Mi sitio" : Sites.all[site].name;
+    private property <string> shown-name: form.name != "" ? form.name : other ? @tr("Mi sitio") : Sites.all[site].name;
 
     function submit() {
         if (!other) {
@@ -1314,7 +1316,7 @@ component AccountPanel inherits HorizontalLayout {
             spacing: 16px;
             alignment: start;
 
-            Title { text: form.id == 0 ? "Agregar cuenta" : "Editar cuenta"; }
+            Title { text: form.id == 0 ? @tr("Agregar cuenta") : @tr("Editar cuenta"); }
 
             if form.id == 0: VerticalLayout {
                 spacing: 10px;
@@ -1322,7 +1324,7 @@ component AccountPanel inherits HorizontalLayout {
                     spacing: 10px;
                     for column in 6: SiteTile {
                         private property <int> index: line * 6 + column;
-                        label: index == Sites.all.length ? "Otro link"
+                        label: index == Sites.all.length ? @tr("Otro link")
                             : Sites.all[index].label != "" ? Sites.all[index].label : Sites.all[index].name;
                         logo: Sites.all[index].logo;
                         has-logo: index != Sites.all.length;
@@ -1334,21 +1336,21 @@ component AccountPanel inherits HorizontalLayout {
 
             if other: VerticalLayout {
                 spacing: 8px;
-                Label { text: "Link del sitio"; }
+                Label { text: @tr("Link del sitio"); }
                 Field {
                     text <=> form.url;
                     placeholder: "https://…";
-                    label: "Link del sitio";
+                    label: @tr("Link del sitio");
                     accepted => { submit(); }
                 }
             }
             VerticalLayout {
                 spacing: 8px;
-                Label { text: "Nombre"; }
+                Label { text: @tr("Nombre"); }
                 name := Field {
                     text <=> form.name;
-                    placeholder: other ? "Mi sitio" : Sites.all[site].name;
-                    label: "Nombre";
+                    placeholder: other ? @tr("Mi sitio") : Sites.all[site].name;
+                    label: @tr("Nombre");
                     accepted => { submit(); }
                 }
             }
@@ -1358,49 +1360,49 @@ component AccountPanel inherits HorizontalLayout {
                 spacing: 28px;
                 VerticalLayout {
                     spacing: 8px;
-                    Label { text: "Se abre como"; }
+                    Label { text: @tr("Se abre como"); }
                     Segments {
-                        Segment { label: "PC"; chosen: !form.mobile; clicked => { form.mobile = false; } }
-                        Segment { label: "Celular"; chosen: form.mobile; clicked => { form.mobile = true; } }
+                        Segment { label: @tr("PC"); chosen: !form.mobile; clicked => { form.mobile = false; } }
+                        Segment { label: @tr("Celular"); chosen: form.mobile; clicked => { form.mobile = true; } }
                     }
                 }
                 VerticalLayout {
                     spacing: 8px;
-                    Label { text: "Foto"; }
+                    Label { text: @tr("Foto"); }
                     HorizontalLayout {
                         spacing: 6px;
-                        Pill { height: 38px; text: form.has-photo ? "Cambiar" : "Elegir foto"; clicked => { choose-photo(); } }
-                        if form.has-photo: Pill { text: "Quitar"; clicked => { remove-photo(); } }
+                        Pill { height: 38px; text: form.has-photo ? @tr("Cambiar") : @tr("Elegir foto"); clicked => { choose-photo(); } }
+                        if form.has-photo: Pill { text: @tr("Quitar"); clicked => { remove-photo(); } }
                     }
                 }
             }
 
             if form.id != 0: VerticalLayout {
                 spacing: 8px;
-                Label { text: "Logo sobre la foto"; }
+                Label { text: @tr("Logo sobre la foto"); }
                 HorizontalLayout {
                     alignment: start;
                     spacing: 10px;
                     Segments {
                         Segment {
-                            label: "El del sitio";
+                            label: @tr("El del sitio");
                             chosen: form.logo == LogoKind.site;
                             clicked => { form.logo = LogoKind.site; }
                         }
                         if form.has-own-logo: Segment {
-                            label: "El mío";
+                            label: @tr("El mío");
                             chosen: form.logo == LogoKind.own;
                             clicked => { form.logo = LogoKind.own; }
                         }
                         Segment {
-                            label: "Sin logo";
+                            label: @tr("Sin logo");
                             chosen: form.logo == LogoKind.none;
                             clicked => { form.logo = LogoKind.none; }
                         }
                     }
                     Pill {
                         height: 38px;
-                        text: form.has-own-logo ? "Cambiar el mío" : "Cargar el mío";
+                        text: form.has-own-logo ? @tr("Cambiar el mío") : @tr("Cargar el mío");
                         clicked => { choose-logo(); }
                     }
                 }
@@ -1408,10 +1410,10 @@ component AccountPanel inherits HorizontalLayout {
 
             if groups.length > 0: VerticalLayout {
                 spacing: 8px;
-                Label { text: "Carpeta"; }
+                Label { text: @tr("Carpeta"); }
                 FlexboxLayout {
                     spacing: 6px;
-                    Pill { text: "Ninguna"; primary: form.group == 0; clicked => { form.group = 0; } }
+                    Pill { text: @tr("Ninguna"); primary: form.group == 0; clicked => { form.group = 0; } }
                     for group in groups: Pill {
                         text: group.name;
                         primary: form.group == group.id;
@@ -1421,8 +1423,8 @@ component AccountPanel inherits HorizontalLayout {
             }
 
             Switch {
-                label: "Siempre activa";
-                hint: "No se suspende aunque no la mires";
+                label: @tr("Siempre activa");
+                hint: @tr("No se suspende aunque no la mires");
                 checked <=> form.keep-active;
             }
 
@@ -1430,21 +1432,21 @@ component AccountPanel inherits HorizontalLayout {
 
             HorizontalLayout {
                 spacing: 8px;
-                if form.id != 0 && !confirming: Pill { text: "Eliminar cuenta"; clicked => { confirming = true; } }
+                if form.id != 0 && !confirming: Pill { text: @tr("Eliminar cuenta"); clicked => { confirming = true; } }
                 Rectangle { horizontal-stretch: 1; }
-                Pill { text: "Cancelar"; clicked => { cancel(); } }
-                Pill { text: form.id == 0 ? "Agregar" : "Guardar"; primary: true; clicked => { submit(); } }
+                Pill { text: @tr("Cancelar"); clicked => { cancel(); } }
+                Pill { text: form.id == 0 ? @tr("Agregar") : @tr("Guardar"); primary: true; clicked => { submit(); } }
             }
             if confirming: Text {
-                text: "Se borrará de Lente, junto con su sesión y sus datos en este equipo. No se puede deshacer. Tu cuenta en el sitio web no se toca.";
+                text: @tr("Se borrará de Lente, junto con su sesión y sus datos en este equipo. No se puede deshacer. Tu cuenta en el sitio web no se toca.");
                 color: Brand.ink;
                 wrap: word-wrap;
             }
             if confirming: HorizontalLayout {
                 alignment: start;
                 spacing: 8px;
-                Pill { text: "Sí, eliminar"; clicked => { delete(form.id); } }
-                Pill { text: "No"; clicked => { confirming = false; } }
+                Pill { text: @tr("Sí, eliminar"); clicked => { delete(form.id); } }
+                Pill { text: @tr("No"); clicked => { confirming = false; } }
             }
         }
     }
@@ -1470,12 +1472,12 @@ component AccountPanel inherits HorizontalLayout {
             PageSketch { mobile: form.mobile; }
         }
         Text {
-            text: form.mobile ? "Formato celular" : "Formato PC";
+            text: form.mobile ? @tr("Formato celular") : @tr("Formato PC");
             color: Brand.dim;
             horizontal-alignment: center;
         }
         if other && !form.has-site-logo && form.logo == LogoKind.site: Text {
-            text: "Lente busca el logo del sitio al abrir la cuenta.";
+            text: @tr("Lente busca el logo del sitio al abrir la cuenta.");
             color: Brand.dim;
             font-size: 12px;
             horizontal-alignment: center;
@@ -1558,7 +1560,7 @@ component GroupPanel inherits HorizontalLayout {
     callback delete(int);
     callback set-inside(int, bool);
 
-    private property <string> shown-name: form.name != "" ? form.name : "Empresa";
+    private property <string> shown-name: form.name != "" ? form.name : @tr("Empresa");
 
     ScrollView {
         horizontal-stretch: 1;
@@ -1567,19 +1569,19 @@ component GroupPanel inherits HorizontalLayout {
             spacing: 16px;
             alignment: start;
 
-            Title { text: form.id == 0 ? "Nuevo grupo" : "Editar grupo"; }
+            Title { text: form.id == 0 ? @tr("Nuevo grupo") : @tr("Editar grupo"); }
             HorizontalLayout {
                 spacing: 10px;
                 TypeCard {
-                    label: "Carpeta";
-                    hint: "Se abre y se cierra. Guarda cuentas adentro.";
+                    label: @tr("Carpeta");
+                    hint: @tr("Se abre y se cierra. Guarda cuentas adentro.");
                     chosen: form.folder;
                     clicked => { form.folder = true; }
                     FolderTile { tint: form.color; minis: minis; }
                 }
                 TypeCard {
-                    label: "Separación";
-                    hint: "Un título entre cuentas.";
+                    label: @tr("Separación");
+                    hint: @tr("Un título entre cuentas.");
                     chosen: !form.folder;
                     clicked => { form.folder = false; }
                     Rectangle {
@@ -1592,17 +1594,17 @@ component GroupPanel inherits HorizontalLayout {
             }
             VerticalLayout {
                 spacing: 8px;
-                Label { text: "Nombre"; }
+                Label { text: @tr("Nombre"); }
                 name := Field {
                     text <=> form.name;
-                    placeholder: "Empresa";
-                    label: "Nombre";
+                    placeholder: @tr("Empresa");
+                    label: @tr("Nombre");
                     accepted => { save(form); }
                 }
             }
             if form.folder: VerticalLayout {
                 spacing: 10px;
-                Label { text: "Color"; }
+                Label { text: @tr("Color"); }
                 HorizontalLayout {
                     alignment: start;
                     spacing: 6px;
@@ -1612,7 +1614,7 @@ component GroupPanel inherits HorizontalLayout {
                         border-radius: 18px;
                         border-width: form.color == index ? 2px : 0px;
                         border-color: Brand.ink;
-                        label: ["Verde", "Celeste", "Azul", "Morado", "Rosa", "Naranjo"][index];
+                        label: [@tr("Verde"), @tr("Celeste"), @tr("Azul"), @tr("Morado"), @tr("Rosa"), @tr("Naranjo")][index];
                         clicked => { form.color = index; }
                         Rectangle { width: 26px; height: 26px; border-radius: 13px; background: color; }
                     }
@@ -1620,13 +1622,13 @@ component GroupPanel inherits HorizontalLayout {
             }
             if form.folder && members.length > 0: VerticalLayout {
                 spacing: 8px;
-                Label { text: "Cuentas adentro"; }
+                Label { text: @tr("Cuentas adentro"); }
                 FlexboxLayout {
                     spacing: 8px;
                     for member[index] in members: Choice {
                         width: 92px;
                         height: 88px;
-                        label: member.account.name + (member.inside ? ", adentro" : "");
+                        label: member.inside ? @tr("{}, adentro", member.account.name) : member.account.name;
                         chosen: member.inside;
                         clicked => { set-inside(index, !member.inside); }
                         VerticalLayout {
@@ -1646,7 +1648,7 @@ component GroupPanel inherits HorizontalLayout {
                 }
             }
             if !form.folder: Text {
-                text: "Después arrástrala donde quieras en la lista.";
+                text: @tr("Después arrástrala donde quieras en la lista.");
                 color: Brand.dim;
                 wrap: word-wrap;
             }
@@ -1655,16 +1657,16 @@ component GroupPanel inherits HorizontalLayout {
 
             HorizontalLayout {
                 spacing: 8px;
-                if form.id != 0: Pill { text: "Eliminar grupo"; clicked => { delete(form.id); } }
+                if form.id != 0: Pill { text: @tr("Eliminar grupo"); clicked => { delete(form.id); } }
                 if form.id != 0 && form.folder: Text {
-                    text: "Las cuentas se quedan.";
+                    text: @tr("Las cuentas se quedan.");
                     color: Brand.dim;
                     font-size: 12px;
                     vertical-alignment: center;
                 }
                 Rectangle { horizontal-stretch: 1; }
-                Pill { text: "Cancelar"; clicked => { cancel(); } }
-                Pill { text: form.id == 0 ? "Crear" : "Guardar"; primary: true; clicked => { save(form); } }
+                Pill { text: @tr("Cancelar"); clicked => { cancel(); } }
+                Pill { text: form.id == 0 ? @tr("Crear") : @tr("Guardar"); primary: true; clicked => { save(form); } }
             }
         }
     }
@@ -1702,7 +1704,7 @@ component GroupPanel inherits HorizontalLayout {
                 }
             }
         }
-        if form.folder: Text { text: "Cerrada y abierta"; color: Brand.dim; horizontal-alignment: center; }
+        if form.folder: Text { text: @tr("Cerrada y abierta"); color: Brand.dim; horizontal-alignment: center; }
         if !form.folder: HorizontalLayout {
             alignment: center;
             VerticalLayout {
@@ -1739,13 +1741,13 @@ component UpdateBox inherits Rectangle {
             horizontal-stretch: 1;
             Text { text: "Lente " + current; font-weight: 600; color: Brand.ink; }
             Text {
-                text: state == UpdateState.checking ? "Buscando…"
-                    : state == UpdateState.current ? "Tienes la última versión"
-                    : state == UpdateState.available ? "La " + found + " está lista para descargar"
-                    : state == UpdateState.downloading ? "Descargando la " + found + "…"
-                    : state == UpdateState.ready ? "La " + found + " se instala al reiniciar. Tus cuentas y sesiones se mantienen."
+                text: state == UpdateState.checking ? @tr("Buscando…")
+                    : state == UpdateState.current ? @tr("Tienes la última versión")
+                    : state == UpdateState.available ? @tr("La {} está lista para descargar", found)
+                    : state == UpdateState.downloading ? @tr("Descargando la {}…", found)
+                    : state == UpdateState.ready ? @tr("La {} se instala al reiniciar. Tus cuentas y sesiones se mantienen.", found)
                     : state == UpdateState.failed ? error
-                    : notify ? "Busca sola al abrir y una vez al día" : "Solo busca cuando tú lo pides";
+                    : notify ? @tr("Busca sola al abrir y una vez al día") : @tr("Solo busca cuando tú lo pides");
                 color: state == UpdateState.failed ? Brand.error : Brand.dim;
                 wrap: word-wrap;
             }
@@ -1753,8 +1755,8 @@ component UpdateBox inherits Rectangle {
         VerticalLayout {
             alignment: center;
             Pill {
-                text: state == UpdateState.available || state == UpdateState.downloading ? "Descargar"
-                    : state == UpdateState.ready ? "Reiniciar" : "Buscar actualización";
+                text: state == UpdateState.available || state == UpdateState.downloading ? @tr("Descargar")
+                    : state == UpdateState.ready ? @tr("Reiniciar") : @tr("Buscar actualización");
                 primary: true;
                 opacity: busy ? 0.5 : 1;
                 clicked => { act(); }
@@ -1804,7 +1806,7 @@ component LogoChooser inherits Rectangle {
     Corner {
         x: 10px;
         y: 10px;
-        label: "Arriba a la izquierda";
+        label: @tr("Arriba a la izquierda");
         place: LogoPlace.top-left;
         current: root.place;
         sample: root.sample;
@@ -1813,7 +1815,7 @@ component LogoChooser inherits Rectangle {
     Corner {
         x: 82px;
         y: 10px;
-        label: "Arriba a la derecha";
+        label: @tr("Arriba a la derecha");
         place: LogoPlace.top-right;
         current: root.place;
         sample: root.sample;
@@ -1822,7 +1824,7 @@ component LogoChooser inherits Rectangle {
     Corner {
         x: 10px;
         y: 82px;
-        label: "Abajo a la izquierda";
+        label: @tr("Abajo a la izquierda");
         place: LogoPlace.bottom-left;
         current: root.place;
         sample: root.sample;
@@ -1831,7 +1833,7 @@ component LogoChooser inherits Rectangle {
     Corner {
         x: 82px;
         y: 82px;
-        label: "Abajo a la derecha";
+        label: @tr("Abajo a la derecha");
         place: LogoPlace.bottom-right;
         current: root.place;
         sample: root.sample;
@@ -1842,25 +1844,34 @@ component LogoChooser inherits Rectangle {
 component SettingsPanel inherits VerticalLayout {
     in-out property <int> suspend-minutes;
     in-out property <ThemeChoice> theme;
+    in-out property <LanguageChoice> language;
     in-out property <LogoPlace> logo-place;
     in property <string> data-path;
     in property <string> version;
     private property <[ThemeOption]> themes: [
-        { name: "Como Windows", theme: ThemeChoice.system },
-        { name: "Claro", theme: ThemeChoice.light },
-        { name: "Oscuro", theme: ThemeChoice.dark },
+        { name: @tr("Como Windows"), theme: ThemeChoice.system },
+        { name: @tr("Claro"), theme: ThemeChoice.light },
+        { name: @tr("Oscuro"), theme: ThemeChoice.dark },
+    ];
+    // Each language in its own words, so anyone finds theirs.
+    private property <[LanguageOption]> languages: [
+        { name: @tr("Como Windows"), language: LanguageChoice.system },
+        { name: "English", language: LanguageChoice.english },
+        { name: "Español", language: LanguageChoice.spanish },
+        { name: "Português", language: LanguageChoice.portuguese },
     ];
     in property <ListRow> sample;
     private property <[SuspendOption]> choices: [
-        { name: "Nunca", minutes: 0 },
+        { name: @tr("Nunca"), minutes: 0 },
         { name: "1 min", minutes: 1 },
         { name: "5 min", minutes: 5 },
         { name: "15 min", minutes: 15 },
         { name: "30 min", minutes: 30 },
-        { name: "1 hora", minutes: 60 },
+        { name: @tr("1 hora"), minutes: 60 },
     ];
     callback set-suspend-minutes(int);
     callback set-theme(ThemeChoice);
+    callback set-language(LanguageChoice);
     callback set-logo-place(LogoPlace);
     in property <UpdateState> update-state;
     in property <string> update-version;
@@ -1873,8 +1884,21 @@ component SettingsPanel inherits VerticalLayout {
     alignment: start;
     spacing: 10px;
 
-    Title { text: "Ajustes"; }
-    Text { text: "Tema"; }
+    Title { text: @tr("Ajustes"); }
+    Text { text: @tr("Idioma"); }
+    HorizontalLayout {
+        alignment: start;
+        spacing: 6px;
+        for option in languages: Pill {
+            text: option.name;
+            primary: language == option.language;
+            clicked => {
+                language = option.language;
+                set-language(option.language);
+            }
+        }
+    }
+    Text { text: @tr("Tema"); }
     HorizontalLayout {
         alignment: start;
         spacing: 6px;
@@ -1887,7 +1911,7 @@ component SettingsPanel inherits VerticalLayout {
             }
         }
     }
-    Text { text: "Posición del logo"; }
+    Text { text: @tr("Posición del logo"); }
     HorizontalLayout {
         alignment: start;
         spacing: 20px;
@@ -1902,11 +1926,11 @@ component SettingsPanel inherits VerticalLayout {
         VerticalLayout {
             alignment: center;
             spacing: 8px;
-            Text { text: "Haz clic en la esquina donde lo quieres."; color: Brand.dim; }
+            Text { text: @tr("Haz clic en la esquina donde lo quieres."); color: Brand.dim; }
             HorizontalLayout {
                 alignment: start;
                 Pill {
-                    text: "No mostrar";
+                    text: @tr("No mostrar");
                     primary: logo-place == LogoPlace.hidden;
                     clicked => {
                         logo-place = LogoPlace.hidden;
@@ -1916,7 +1940,7 @@ component SettingsPanel inherits VerticalLayout {
             }
         }
     }
-    Text { text: "Suspender una cuenta que llevas sin mirar"; wrap: word-wrap; }
+    Text { text: @tr("Suspender una cuenta que llevas sin mirar"); wrap: word-wrap; }
     HorizontalLayout {
         alignment: start;
         spacing: 6px;
@@ -1930,11 +1954,11 @@ component SettingsPanel inherits VerticalLayout {
         }
     }
     Text {
-        text: "Suspender libera la memoria y conserva la sesión. Al volver, la página se recarga: lo que hayas escrito sin enviar se pierde. No se suspende una página que está sonando.";
+        text: @tr("Suspender libera la memoria y conserva la sesión. Al volver, la página se recarga: lo que hayas escrito sin enviar se pierde. No se suspende una página que está sonando.");
         wrap: word-wrap;
         opacity: 0.8;
     }
-    Text { text: "Actualizaciones"; }
+    Text { text: @tr("Actualizaciones"); }
     UpdateBox {
         state: update-state;
         current: version;
@@ -1944,23 +1968,23 @@ component SettingsPanel inherits VerticalLayout {
         act => { update(); }
     }
     Switch {
-        label: "Avisarme de versiones nuevas";
-        hint: "Un botón arriba, junto al nombre";
+        label: @tr("Avisarme de versiones nuevas");
+        hint: @tr("Un botón arriba, junto al nombre");
         checked <=> notify-updates;
         toggled(on) => { set-notify-updates(on); }
     }
-    Text { text: "Tus datos están en: " + data-path; wrap: word-wrap; opacity: 0.8; }
-    HorizontalLayout {
-        alignment: start;
-        Pill { text: "Listo"; primary: true; clicked => { close(); } }
-    }
-    Rectangle { height: 1px; background: Brand.line; }
+    Text { text: @tr("Tus datos están en: {}", data-path); wrap: word-wrap; opacity: 0.8; }
     HorizontalLayout {
         alignment: start;
         spacing: 4px;
-        Text { text: "Creado por"; vertical-alignment: center; }
-        Link { text: "chaska-dev"; url: "https://github.com/chaska-dev"; }
-        Text { text: " · Licencia MIT"; vertical-alignment: center; }
+        Pill { text: @tr("Listo"); primary: true; clicked => { close(); } }
+        Rectangle { width: 12px; }
+        Text { text: @tr("Creado por"); vertical-alignment: center; }
+        VerticalLayout {
+            alignment: center;
+            Link { text: "chaska-dev"; url: "https://github.com/chaska-dev"; }
+        }
+        Text { text: " · " + @tr("Licencia MIT"); vertical-alignment: center; }
     }
 }
 
@@ -1995,6 +2019,7 @@ export component MainWindow inherits Window {
     in property <string> error;
     in-out property <int> suspend-minutes;
     in-out property <ThemeChoice> theme;
+    in-out property <LanguageChoice> language;
     in-out property <LogoPlace> logo-place;
     in property <string> data-path;
     in property <string> version;
@@ -2036,6 +2061,7 @@ export component MainWindow inherits Window {
     callback delete-group(int);
     callback set-inside(int, bool);
     callback set-theme(ThemeChoice);
+    callback set-language(LanguageChoice);
     callback set-logo-place(LogoPlace);
     callback drag();
     callback content-changed();
@@ -2126,7 +2152,7 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     alignment: center;
                     if has-accounts: NewGroupButton { clicked => { root.add-group(); } }
-                    IconButton { icon: Icons.settings; label: "Ajustes"; clicked => { root.open-settings(); } }
+                    IconButton { icon: Icons.settings; label: @tr("Ajustes"); clicked => { root.open-settings(); } }
                 }
             }
 
@@ -2157,14 +2183,14 @@ export component MainWindow inherits Window {
                             BrandLogo { size: 76px; }
                         }
                         Text {
-                            text: !has-accounts ? "Agrega tu primera cuenta para empezar."
-                                : "Elige una cuenta de la lista.";
+                            text: !has-accounts ? @tr("Agrega tu primera cuenta para empezar.")
+                                : @tr("Elige una cuenta de la lista.");
                             horizontal-alignment: center;
                             wrap: word-wrap;
                         }
                         if !has-accounts: HorizontalLayout {
                             alignment: center;
-                            Pill { text: "Agregar cuenta"; primary: true; clicked => { root.add-account(); } }
+                            Pill { text: @tr("Agregar cuenta"); primary: true; clicked => { root.add-account(); } }
                         }
                     }
 
@@ -2232,6 +2258,8 @@ export component MainWindow inherits Window {
                             alignment: start;
                             SettingsPanel {
                                 theme <=> root.theme;
+                                language <=> root.language;
+                                set-language(language) => { root.set-language(language); }
                                 logo-place <=> root.logo-place;
                                 sample: root.sample;
                                 set-theme(theme) => { root.set-theme(theme); }

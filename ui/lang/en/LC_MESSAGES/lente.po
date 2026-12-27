@@ -1,0 +1,373 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+
+msgid "Agregar cuenta"
+msgstr "Add account"
+
+msgid "Agregar"
+msgstr "Add"
+
+msgid "Nuevo grupo"
+msgstr "New group"
+
+msgid "Editar grupo"
+msgstr "Edit group"
+
+msgid "Página nueva"
+msgstr "New page"
+
+msgid "Elige una cuenta de la lista o arrástrala hasta aquí."
+msgstr "Choose an account from the list or drag it here."
+
+msgid "Lado a lado"
+msgstr "Side by side"
+
+msgid "Una sobre otra"
+msgstr "One above the other"
+
+msgid "Dos arriba"
+msgstr "Two on top"
+
+msgid "Dos abajo"
+msgstr "Two at the bottom"
+
+msgid "Dos a la izquierda"
+msgstr "Two on the left"
+
+msgid "Dos a la derecha"
+msgstr "Two on the right"
+
+msgid "Atrás"
+msgstr "Back"
+
+msgid "Recargar"
+msgstr "Reload"
+
+msgid "Ver como PC"
+msgstr "View as PC"
+
+msgid "Ver como celular"
+msgstr "View as phone"
+
+msgid "Suspender"
+msgstr "Suspend"
+
+msgid "Editar cuenta"
+msgstr "Edit account"
+
+msgid "Agregar otra página"
+msgstr "Add another page"
+
+msgid "Reiniciar para actualizar"
+msgstr "Restart to update"
+
+msgid "Descargando…"
+msgstr "Downloading…"
+
+msgid "No se pudo actualizar. Reintentar"
+msgstr "Could not update. Try again"
+
+msgid "No volver a mostrar esta versión"
+msgstr "Do not show this version again"
+
+msgid "Minimizar"
+msgstr "Minimize"
+
+msgid "Restaurar"
+msgstr "Restore"
+
+msgid "Maximizar"
+msgstr "Maximize"
+
+msgid "Cerrar"
+msgstr "Close"
+
+msgid "Cortar"
+msgstr "Cut"
+
+msgid "Copiar"
+msgstr "Copy"
+
+msgid "Pegar"
+msgstr "Paste"
+
+msgid "Seleccionar todo"
+msgstr "Select all"
+
+msgid "Así va a quedar"
+msgstr "Preview"
+
+msgid "Mi sitio"
+msgstr "My site"
+
+msgid "Otro link"
+msgstr "Other link"
+
+msgid "Link del sitio"
+msgstr "Site link"
+
+msgid "Nombre"
+msgstr "Name"
+
+msgid "Se abre como"
+msgstr "Opens as"
+
+msgid "PC"
+msgstr "PC"
+
+msgid "Celular"
+msgstr "Phone"
+
+msgid "Foto"
+msgstr "Photo"
+
+msgid "Cambiar"
+msgstr "Change"
+
+msgid "Elegir foto"
+msgstr "Choose photo"
+
+msgid "Quitar"
+msgstr "Remove"
+
+msgid "Logo sobre la foto"
+msgstr "Logo on the photo"
+
+msgid "El del sitio"
+msgstr "The site's"
+
+msgid "El mío"
+msgstr "Mine"
+
+msgid "Sin logo"
+msgstr "No logo"
+
+msgid "Cambiar el mío"
+msgstr "Change mine"
+
+msgid "Cargar el mío"
+msgstr "Upload mine"
+
+msgid "Carpeta"
+msgstr "Folder"
+
+msgid "Ninguna"
+msgstr "None"
+
+msgid "Siempre activa"
+msgstr "Always active"
+
+msgid "No se suspende aunque no la mires"
+msgstr "Never suspended, even when you are not viewing it"
+
+msgid "Eliminar cuenta"
+msgstr "Delete account"
+
+msgid "Cancelar"
+msgstr "Cancel"
+
+msgid "Guardar"
+msgstr "Save"
+
+msgid "Se borrará de Lente, junto con su sesión y sus datos en este equipo. No se puede deshacer. Tu cuenta en el sitio web no se toca."
+msgstr "It will be deleted from Lente, along with its session and its data on this computer. This cannot be undone. Your account on the website is not affected."
+
+msgid "Sí, eliminar"
+msgstr "Yes, delete"
+
+msgid "No"
+msgstr "No"
+
+msgid "Formato celular"
+msgstr "Phone format"
+
+msgid "Formato PC"
+msgstr "PC format"
+
+msgid "Lente busca el logo del sitio al abrir la cuenta."
+msgstr "Lente looks for the site's logo when it opens the account."
+
+msgid "Empresa"
+msgstr "Company"
+
+msgid "Se abre y se cierra. Guarda cuentas adentro."
+msgstr "Opens and closes. Keeps accounts inside."
+
+msgid "Separación"
+msgstr "Separator"
+
+msgid "Un título entre cuentas."
+msgstr "A title between accounts."
+
+msgid "Color"
+msgstr "Color"
+
+msgid "Verde"
+msgstr "Green"
+
+msgid "Celeste"
+msgstr "Light blue"
+
+msgid "Azul"
+msgstr "Blue"
+
+msgid "Morado"
+msgstr "Purple"
+
+msgid "Rosa"
+msgstr "Pink"
+
+msgid "Naranjo"
+msgstr "Orange"
+
+msgid "Cuentas adentro"
+msgstr "Accounts inside"
+
+msgid "Después arrástrala donde quieras en la lista."
+msgstr "Then drag it wherever you want in the list."
+
+msgid "Eliminar grupo"
+msgstr "Delete group"
+
+msgid "Las cuentas se quedan."
+msgstr "The accounts stay."
+
+msgid "Crear"
+msgstr "Create"
+
+msgid "Cerrada y abierta"
+msgstr "Closed and open"
+
+msgid "Buscando…"
+msgstr "Checking…"
+
+msgid "Tienes la última versión"
+msgstr "You have the latest version"
+
+msgid "Busca sola al abrir y una vez al día"
+msgstr "Checks by itself at startup and once a day"
+
+msgid "Solo busca cuando tú lo pides"
+msgstr "Checks only when you ask"
+
+msgid "Descargar"
+msgstr "Download"
+
+msgid "Reiniciar"
+msgstr "Restart"
+
+msgid "Buscar actualización"
+msgstr "Check for updates"
+
+msgid "Arriba a la izquierda"
+msgstr "Top left"
+
+msgid "Arriba a la derecha"
+msgstr "Top right"
+
+msgid "Abajo a la izquierda"
+msgstr "Bottom left"
+
+msgid "Abajo a la derecha"
+msgstr "Bottom right"
+
+msgid "Como Windows"
+msgstr "Same as Windows"
+
+msgid "Claro"
+msgstr "Light"
+
+msgid "Oscuro"
+msgstr "Dark"
+
+msgid "Nunca"
+msgstr "Never"
+
+msgid "1 hora"
+msgstr "1 hour"
+
+msgid "Ajustes"
+msgstr "Settings"
+
+msgid "Idioma"
+msgstr "Language"
+
+msgid "Tema"
+msgstr "Theme"
+
+msgid "Posición del logo"
+msgstr "Logo position"
+
+msgid "Haz clic en la esquina donde lo quieres."
+msgstr "Click the corner where you want it."
+
+msgid "No mostrar"
+msgstr "Do not show"
+
+msgid "Suspender una cuenta que llevas sin mirar"
+msgstr "Suspend an account you have not viewed for"
+
+msgid "Suspender libera la memoria y conserva la sesión. Al volver, la página se recarga: lo que hayas escrito sin enviar se pierde. No se suspende una página que está sonando."
+msgstr "Suspending frees memory and keeps the session. When you return, the page reloads: anything you typed but did not send is lost. A page that is playing sound is not suspended."
+
+msgid "Actualizaciones"
+msgstr "Updates"
+
+msgid "Avisarme de versiones nuevas"
+msgstr "Tell me about new versions"
+
+msgid "Un botón arriba, junto al nombre"
+msgstr "A button at the top, next to the name"
+
+msgid "Listo"
+msgstr "Done"
+
+msgid "Creado por"
+msgstr "Created by"
+
+msgid "Licencia MIT"
+msgstr "MIT License"
+
+msgid "Agrega tu primera cuenta para empezar."
+msgstr "Add your first account to begin."
+
+msgid "Elige una cuenta de la lista."
+msgstr "Choose an account from the list."
+
+msgid "{}, activa"
+msgstr "{}, active"
+
+msgid "{}, suspendida"
+msgstr "{}, suspended"
+
+msgid "Editar separación {}"
+msgstr "Edit separator {}"
+
+msgid "{}, cerrar carpeta"
+msgstr "{}, close folder"
+
+msgid "{}, abrir carpeta"
+msgstr "{}, open folder"
+
+msgid "Cerrar {}"
+msgstr "Close {}"
+
+msgid "Actualizar a {}"
+msgstr "Update to {}"
+
+msgid "{}, adentro"
+msgstr "{}, inside"
+
+msgid "La {} está lista para descargar"
+msgstr "{} is ready to download"
+
+msgid "Descargando la {}…"
+msgstr "Downloading {}…"
+
+msgid "La {} se instala al reiniciar. Tus cuentas y sesiones se mantienen."
+msgstr "{} installs when you restart. Your accounts and sessions are kept."
+
+msgid "Tus datos están en: {}"
+msgstr "Your data is in: {}"

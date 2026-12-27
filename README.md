@@ -8,11 +8,11 @@ Several accounts of any website in one window, each with its own session.<br>Lig
 
 **English** · [Español](README.es.md) · [Português](README.pt.md)
 
-<a href="https://github.com/chaska-dev/lente/releases/latest/download/Lente-Setup.exe"><img src="docs/download.svg" alt="Download for Windows"></a>
+<a href="https://github.com/chaska-dev/lente/releases/latest/download/Lente-Setup.exe"><img src="docs/en/download.svg" alt="Download for Windows"></a>
 
 Free and open source · 64-bit Windows 10 and 11 · [All versions](https://github.com/chaska-dev/lente/releases/latest)
 
-<img src="docs/cuatro-paginas.png" width="860" alt="Four accounts at once in Lente">
+<img src="docs/en/four-accounts.png" width="860" alt="Four accounts at once in Lente">
 
 </div>
 
@@ -24,12 +24,13 @@ Free and open source · 64-bit Windows 10 and 11 · [All versions](https://githu
 - **Lightweight.** The app uses about 13 MB of memory, plus what each page needs. Accounts you are not looking at are suspended after 5 minutes and stay signed in; you choose the time.
 - **A list your way.** Colored folders, separators, your own pictures, and the logo of the site in the corner you prefer.
 - **Light or dark theme**, or the one Windows uses.
+- **In English, Spanish, and Portuguese.** It follows the language of Windows, and you can change it in the settings.
 - **Updates itself** when you say so: it tells you at the top, and it takes two clicks.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/arrastrar.png" alt="Drag an account and the others make room for it"></td>
-<td width="50%"><img src="docs/agregar.png" alt="Add an account of any website"></td>
+<td width="50%"><img src="docs/en/drag.png" alt="Drag an account and the others make room for it"></td>
+<td width="50%"><img src="docs/en/add.png" alt="Add an account of any website"></td>
 </tr>
 <tr>
 <td align="center">Drag an account and the others make room for it</td>
@@ -37,7 +38,7 @@ Free and open source · 64-bit Windows 10 and 11 · [All versions](https://githu
 </tr>
 </table>
 
-<div align="center"><img src="docs/oscuro.png" width="720" alt="Dark theme"><br>Dark theme</div>
+<div align="center"><img src="docs/en/dark.png" width="720" alt="Dark theme"><br>Dark theme</div>
 
 *The accounts and pages in the screenshots are made up.*
 
@@ -62,7 +63,7 @@ It automates nothing: it is not a bot, and it does not hide your IP address.
 
 ## Limits
 
-- Windows only, and for now the interface is only in Spanish.
+- Windows only.
 - Phone format shows the mobile website, not the app.
 - Going back to a suspended account reloads the page: unsent text is lost, and it gets no notifications in the meantime.
 - Some sites, such as Google, may refuse to sign you in inside another app.

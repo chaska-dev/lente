@@ -13,7 +13,7 @@ use windows::{
     core::{HSTRING, PCWSTR, h, w},
 };
 
-use crate::runtime::download;
+use crate::{language::tr, runtime::download};
 
 const LATEST: &str = "https://api.github.com/repos/chaska-dev/lente/releases/latest";
 /// Programs are only downloaded from here.
@@ -51,7 +51,12 @@ struct Asset {
 pub fn check(data_dir: &Path) -> Result<Option<Release>, String> {
     let file = data_dir.join("update.json");
     let answer = download(&latest_url(), &file)
-        .map_err(|error| format!("No se pudo buscar: {error}"))
+        .map_err(|error| {
+            format!(
+                "{}: {error}",
+                tr(["No se pudo buscar", "Could not check", "Não foi possível buscar"])
+            )
+        })
         .and_then(|()| fs::read(&file).map_err(|error| error.to_string()));
     // It is written again next time.
     let _ = fs::remove_file(&file);
@@ -61,16 +66,35 @@ pub fn check(data_dir: &Path) -> Result<Option<Release>, String> {
 fn newer(answer: &[u8], current: &str, downloads: &str) -> Result<Option<Release>, Box<dyn Error>> {
     let answer: Answer = serde_json::from_slice(answer)?;
     let version = answer.tag_name.trim_start_matches('v');
-    let number = parse(version).ok_or("La versión publicada no tiene un número válido.")?;
+    let number = parse(version).ok_or(tr([
+        "La versión publicada no tiene un número válido.",
+        "The published version has no valid number.",
+        "A versão publicada não tem um número válido.",
+    ]))?;
     if Some(number) <= parse(current) {
         return Ok(None);
     }
     let asset = answer.assets.into_iter().find(|asset| asset.name == PROGRAM);
-    let asset = asset.ok_or("La versión nueva todavía no tiene su programa.")?;
+    let asset = asset.ok_or(tr([
+        "La versión nueva todavía no tiene su programa.",
+        "The new version does not have its program yet.",
+        "A versão nova ainda não tem o programa.",
+    ]))?;
     let sha256 = asset.digest.as_deref().and_then(|digest| digest.strip_prefix("sha256:"));
-    let sha256 = sha256.ok_or("La versión nueva no trae cómo comprobar la descarga.")?.into();
+    let sha256 = sha256
+        .ok_or(tr([
+            "La versión nueva no trae cómo comprobar la descarga.",
+            "The new version gives no way to check the download.",
+            "A versão nova não traz como verificar o download.",
+        ]))?
+        .into();
     if !asset.browser_download_url.starts_with(downloads) {
-        return Err("La descarga no viene del sitio de Lente.".into());
+        return Err(tr([
+            "La descarga no viene del sitio de Lente.",
+            "The download does not come from Lente's site.",
+            "O download não vem do site do Lente.",
+        ])
+        .into());
     }
     Ok(Some(Release { version: version.into(), url: asset.browser_download_url, sha256 }))
 }
@@ -86,7 +110,8 @@ pub fn fetch(release: &Release) -> Result<PathBuf, String> {
     let program = env::current_exe().map_err(|error| error.to_string())?;
     fetch_to(release, &program.with_extension("new")).map_err(|error| {
         format!(
-            "No se pudo descargar en {}: {error}",
+            "{} {}: {error}",
+            tr(["No se pudo descargar en", "Could not download to", "Não foi possível baixar em"]),
             program.parent().unwrap_or(&program).display()
         )
     })
@@ -96,7 +121,12 @@ fn fetch_to(release: &Release, file: &Path) -> Result<PathBuf, Box<dyn Error>> {
     download(&release.url, file)?;
     if !sha256(&fs::read(file)?)?.eq_ignore_ascii_case(&release.sha256) {
         fs::remove_file(file)?;
-        return Err("el archivo llegó dañado".into());
+        return Err(tr([
+            "el archivo llegó dañado",
+            "the file arrived damaged",
+            "o arquivo chegou danificado",
+        ])
+        .into());
     }
     Ok(file.into())
 }

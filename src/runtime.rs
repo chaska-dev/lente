@@ -11,6 +11,8 @@ use windows::{
     core::{HSTRING, w},
 };
 
+use crate::language::tr;
+
 /// Microsoft's small installer. It downloads the current version for this computer.
 const INSTALLER_URL: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
 
@@ -19,21 +21,24 @@ pub fn ensure() -> Result<bool, Box<dyn Error>> {
     if is_installed() {
         return Ok(true);
     }
-    let answer = unsafe {
-        MessageBoxW(
-            None,
-            w!(
-                "Lente necesita Microsoft Edge WebView2 para mostrar las páginas, y no está en este equipo.\n\n¿Descargarlo de Microsoft e instalarlo ahora? Es gratis. Lente se abrirá al terminar."
-            ),
-            w!("Lente"),
-            MB_YESNO | MB_ICONINFORMATION,
-        )
-    };
+    let question = HSTRING::from(tr([
+        "Lente necesita Microsoft Edge WebView2 para mostrar las páginas, y no está en este equipo.\n\n¿Descargarlo de Microsoft e instalarlo ahora? Es gratis. Lente se abrirá al terminar.",
+        "Lente needs Microsoft Edge WebView2 to show the pages, and it is not on this computer.\n\nDownload it from Microsoft and install it now? It is free. Lente will open when it finishes.",
+        "O Lente precisa do Microsoft Edge WebView2 para mostrar as páginas, e ele não está neste computador.\n\nBaixar da Microsoft e instalar agora? É grátis. O Lente vai abrir ao terminar.",
+    ]));
+    let answer =
+        unsafe { MessageBoxW(None, &question, w!("Lente"), MB_YESNO | MB_ICONINFORMATION) };
     if answer != IDYES {
         return Ok(false);
     }
     install().map_err(|error| {
-        format!("No se pudo instalar WebView2: {error}\n\nInstálalo desde {INSTALLER_URL}")
+        let failed = tr([
+            "No se pudo instalar WebView2",
+            "Could not install WebView2",
+            "Não foi possível instalar o WebView2",
+        ]);
+        let from = tr(["Instálalo desde", "Install it from", "Instale-o a partir de"]);
+        format!("{failed}: {error}\n\n{from} {INSTALLER_URL}")
     })?;
     Ok(true)
 }
@@ -51,7 +56,15 @@ fn install() -> Result<(), Box<dyn Error>> {
     let _ = fs::remove_file(&installer);
     let status = status?;
     if !is_installed() {
-        return Err(format!("el instalador no terminó bien ({status})").into());
+        return Err(format!(
+            "{} ({status})",
+            tr([
+                "el instalador no terminó bien",
+                "the installer did not finish correctly",
+                "o instalador não terminou bem"
+            ])
+        )
+        .into());
     }
     Ok(())
 }

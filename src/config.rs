@@ -9,6 +9,8 @@ use std::{
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+use crate::language::{Language, tr};
+
 const FILE_NAME: &str = "config.json";
 const DEFAULT_SUSPEND_MINUTES: u32 = 5;
 
@@ -171,6 +173,8 @@ pub struct Config {
     #[serde(default)]
     pub theme: Theme,
     #[serde(default)]
+    pub language: Language,
+    #[serde(default)]
     pub site_logo: SiteLogo,
     /// Look for new versions without being asked, and announce them.
     #[serde(default = "yes")]
@@ -193,6 +197,7 @@ impl Default for Config {
             groups: Vec::new(),
             order: Vec::new(),
             theme: Theme::default(),
+            language: Language::default(),
             site_logo: SiteLogo::default(),
             notify_updates: true,
             skipped_version: None,
@@ -372,7 +377,8 @@ impl Config {
                 match (around, place) {
                     (None, Place::Into) => {
                         let group = self.new_id();
-                        let (name, style) = ("Carpeta".into(), GroupStyle::Folder);
+                        let (name, style) =
+                            (tr(["Carpeta", "Folder", "Pasta"]).into(), GroupStyle::Folder);
                         let color = GroupColor::default();
                         self.groups.push(Group { id: group, name, style, color, closed: false });
                         let position = self.position(target);
@@ -561,7 +567,10 @@ mod tests {
         fs::write(dir.path().join(FILE_NAME), old).unwrap();
         let config = Config::load(dir.path()).unwrap();
         assert_eq!(config.accounts[0].group, None);
-        assert_eq!((config.theme, config.site_logo), (Theme::System, SiteLogo::BottomRight));
+        assert_eq!(
+            (config.theme, config.language, config.site_logo),
+            (Theme::System, Language::System, SiteLogo::BottomRight)
+        );
     }
 
     /// The list as text: `[folder: accounts]`, `--separator` and plain accounts.

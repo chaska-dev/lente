@@ -1,0 +1,373 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: pt\n"
+
+msgid "Agregar cuenta"
+msgstr "Adicionar conta"
+
+msgid "Agregar"
+msgstr "Adicionar"
+
+msgid "Nuevo grupo"
+msgstr "Novo grupo"
+
+msgid "Editar grupo"
+msgstr "Editar grupo"
+
+msgid "Página nueva"
+msgstr "Nova página"
+
+msgid "Elige una cuenta de la lista o arrástrala hasta aquí."
+msgstr "Escolha uma conta da lista ou arraste-a até aqui."
+
+msgid "Lado a lado"
+msgstr "Lado a lado"
+
+msgid "Una sobre otra"
+msgstr "Uma sobre a outra"
+
+msgid "Dos arriba"
+msgstr "Duas em cima"
+
+msgid "Dos abajo"
+msgstr "Duas embaixo"
+
+msgid "Dos a la izquierda"
+msgstr "Duas à esquerda"
+
+msgid "Dos a la derecha"
+msgstr "Duas à direita"
+
+msgid "Atrás"
+msgstr "Voltar"
+
+msgid "Recargar"
+msgstr "Recarregar"
+
+msgid "Ver como PC"
+msgstr "Ver como PC"
+
+msgid "Ver como celular"
+msgstr "Ver como celular"
+
+msgid "Suspender"
+msgstr "Suspender"
+
+msgid "Editar cuenta"
+msgstr "Editar conta"
+
+msgid "Agregar otra página"
+msgstr "Adicionar outra página"
+
+msgid "Reiniciar para actualizar"
+msgstr "Reiniciar para atualizar"
+
+msgid "Descargando…"
+msgstr "Baixando…"
+
+msgid "No se pudo actualizar. Reintentar"
+msgstr "Não foi possível atualizar. Tentar de novo"
+
+msgid "No volver a mostrar esta versión"
+msgstr "Não mostrar mais esta versão"
+
+msgid "Minimizar"
+msgstr "Minimizar"
+
+msgid "Restaurar"
+msgstr "Restaurar"
+
+msgid "Maximizar"
+msgstr "Maximizar"
+
+msgid "Cerrar"
+msgstr "Fechar"
+
+msgid "Cortar"
+msgstr "Recortar"
+
+msgid "Copiar"
+msgstr "Copiar"
+
+msgid "Pegar"
+msgstr "Colar"
+
+msgid "Seleccionar todo"
+msgstr "Selecionar tudo"
+
+msgid "Así va a quedar"
+msgstr "Como vai ficar"
+
+msgid "Mi sitio"
+msgstr "Meu site"
+
+msgid "Otro link"
+msgstr "Outro link"
+
+msgid "Link del sitio"
+msgstr "Link do site"
+
+msgid "Nombre"
+msgstr "Nome"
+
+msgid "Se abre como"
+msgstr "Abre como"
+
+msgid "PC"
+msgstr "PC"
+
+msgid "Celular"
+msgstr "Celular"
+
+msgid "Foto"
+msgstr "Foto"
+
+msgid "Cambiar"
+msgstr "Trocar"
+
+msgid "Elegir foto"
+msgstr "Escolher foto"
+
+msgid "Quitar"
+msgstr "Remover"
+
+msgid "Logo sobre la foto"
+msgstr "Logo sobre a foto"
+
+msgid "El del sitio"
+msgstr "O do site"
+
+msgid "El mío"
+msgstr "O meu"
+
+msgid "Sin logo"
+msgstr "Sem logo"
+
+msgid "Cambiar el mío"
+msgstr "Trocar o meu"
+
+msgid "Cargar el mío"
+msgstr "Carregar o meu"
+
+msgid "Carpeta"
+msgstr "Pasta"
+
+msgid "Ninguna"
+msgstr "Nenhuma"
+
+msgid "Siempre activa"
+msgstr "Sempre ativa"
+
+msgid "No se suspende aunque no la mires"
+msgstr "Não é suspensa mesmo que você não a veja"
+
+msgid "Eliminar cuenta"
+msgstr "Excluir conta"
+
+msgid "Cancelar"
+msgstr "Cancelar"
+
+msgid "Guardar"
+msgstr "Salvar"
+
+msgid "Se borrará de Lente, junto con su sesión y sus datos en este equipo. No se puede deshacer. Tu cuenta en el sitio web no se toca."
+msgstr "Ela será excluída do Lente, junto com a sessão e os dados neste computador. Não é possível desfazer. Sua conta no site não é afetada."
+
+msgid "Sí, eliminar"
+msgstr "Sim, excluir"
+
+msgid "No"
+msgstr "Não"
+
+msgid "Formato celular"
+msgstr "Formato celular"
+
+msgid "Formato PC"
+msgstr "Formato PC"
+
+msgid "Lente busca el logo del sitio al abrir la cuenta."
+msgstr "O Lente busca o logo do site ao abrir a conta."
+
+msgid "Empresa"
+msgstr "Empresa"
+
+msgid "Se abre y se cierra. Guarda cuentas adentro."
+msgstr "Abre e fecha. Guarda contas dentro."
+
+msgid "Separación"
+msgstr "Separador"
+
+msgid "Un título entre cuentas."
+msgstr "Um título entre contas."
+
+msgid "Color"
+msgstr "Cor"
+
+msgid "Verde"
+msgstr "Verde"
+
+msgid "Celeste"
+msgstr "Azul-claro"
+
+msgid "Azul"
+msgstr "Azul"
+
+msgid "Morado"
+msgstr "Roxo"
+
+msgid "Rosa"
+msgstr "Rosa"
+
+msgid "Naranjo"
+msgstr "Laranja"
+
+msgid "Cuentas adentro"
+msgstr "Contas dentro"
+
+msgid "Después arrástrala donde quieras en la lista."
+msgstr "Depois arraste-o para onde quiser na lista."
+
+msgid "Eliminar grupo"
+msgstr "Excluir grupo"
+
+msgid "Las cuentas se quedan."
+msgstr "As contas ficam."
+
+msgid "Crear"
+msgstr "Criar"
+
+msgid "Cerrada y abierta"
+msgstr "Fechada e aberta"
+
+msgid "Buscando…"
+msgstr "Buscando…"
+
+msgid "Tienes la última versión"
+msgstr "Você tem a última versão"
+
+msgid "Busca sola al abrir y una vez al día"
+msgstr "Busca sozinho ao abrir e uma vez por dia"
+
+msgid "Solo busca cuando tú lo pides"
+msgstr "Só busca quando você pede"
+
+msgid "Descargar"
+msgstr "Baixar"
+
+msgid "Reiniciar"
+msgstr "Reiniciar"
+
+msgid "Buscar actualización"
+msgstr "Buscar atualização"
+
+msgid "Arriba a la izquierda"
+msgstr "Em cima à esquerda"
+
+msgid "Arriba a la derecha"
+msgstr "Em cima à direita"
+
+msgid "Abajo a la izquierda"
+msgstr "Embaixo à esquerda"
+
+msgid "Abajo a la derecha"
+msgstr "Embaixo à direita"
+
+msgid "Como Windows"
+msgstr "Igual ao Windows"
+
+msgid "Claro"
+msgstr "Claro"
+
+msgid "Oscuro"
+msgstr "Escuro"
+
+msgid "Nunca"
+msgstr "Nunca"
+
+msgid "1 hora"
+msgstr "1 hora"
+
+msgid "Ajustes"
+msgstr "Ajustes"
+
+msgid "Idioma"
+msgstr "Idioma"
+
+msgid "Tema"
+msgstr "Tema"
+
+msgid "Posición del logo"
+msgstr "Posição do logo"
+
+msgid "Haz clic en la esquina donde lo quieres."
+msgstr "Clique no canto onde você o quer."
+
+msgid "No mostrar"
+msgstr "Não mostrar"
+
+msgid "Suspender una cuenta que llevas sin mirar"
+msgstr "Suspender uma conta que você não vê há"
+
+msgid "Suspender libera la memoria y conserva la sesión. Al volver, la página se recarga: lo que hayas escrito sin enviar se pierde. No se suspende una página que está sonando."
+msgstr "Suspender libera memória e mantém a sessão. Ao voltar, a página recarrega: o que você escreveu sem enviar se perde. Uma página que está tocando som não é suspensa."
+
+msgid "Actualizaciones"
+msgstr "Atualizações"
+
+msgid "Avisarme de versiones nuevas"
+msgstr "Avisar sobre versões novas"
+
+msgid "Un botón arriba, junto al nombre"
+msgstr "Um botão em cima, ao lado do nome"
+
+msgid "Listo"
+msgstr "Pronto"
+
+msgid "Creado por"
+msgstr "Criado por"
+
+msgid "Licencia MIT"
+msgstr "Licença MIT"
+
+msgid "Agrega tu primera cuenta para empezar."
+msgstr "Adicione sua primeira conta para começar."
+
+msgid "Elige una cuenta de la lista."
+msgstr "Escolha uma conta da lista."
+
+msgid "{}, activa"
+msgstr "{}, ativa"
+
+msgid "{}, suspendida"
+msgstr "{}, suspensa"
+
+msgid "Editar separación {}"
+msgstr "Editar separador {}"
+
+msgid "{}, cerrar carpeta"
+msgstr "{}, fechar pasta"
+
+msgid "{}, abrir carpeta"
+msgstr "{}, abrir pasta"
+
+msgid "Cerrar {}"
+msgstr "Fechar {}"
+
+msgid "Actualizar a {}"
+msgstr "Atualizar para {}"
+
+msgid "{}, adentro"
+msgstr "{}, dentro"
+
+msgid "La {} está lista para descargar"
+msgstr "A {} está pronta para baixar"
+
+msgid "Descargando la {}…"
+msgstr "Baixando a {}…"
+
+msgid "La {} se instala al reiniciar. Tus cuentas y sesiones se mantienen."
+msgstr "A {} é instalada ao reiniciar. Suas contas e sessões são mantidas."
+
+msgid "Tus datos están en: {}"
+msgstr "Seus dados estão em: {}"

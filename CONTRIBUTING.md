@@ -1,6 +1,8 @@
 # Trabajar en Lente
 
-El código y sus comentarios están en inglés; los textos de la interfaz, en español.
+El código y sus comentarios están en inglés; los textos de la interfaz, en español, con su traducción al inglés y al portugués.
+
+Al agregar un texto en `ui/app.slint`, escríbelo como `@tr("…")` y tradúcelo en los dos archivos de `ui/lang`; una prueba avisa si falta. Los textos que salen de Rust llevan los tres idiomas juntos: `tr(["…", "…", "…"])`.
 
 | Archivo | Contenido |
 |---|---|
@@ -11,6 +13,7 @@ El código y sus comentarios están en inglés; los textos de la interfaz, en es
 | `src/picture.rs` | Fotos de las cuentas y logos de los sitios |
 | `src/runtime.rs` | Instala WebView2 si falta |
 | `src/update.rs` | Busca, descarga e instala versiones nuevas |
+| `src/language.rs` | El idioma de la interfaz |
 | `src/config.rs` | Cuentas, ajustes y guardado en disco |
 | `installer/lente.iss` | El instalador, hecho con Inno Setup 6 |
 

@@ -26,6 +26,7 @@ url = { version = "2", features = ["serde"] }
 # These two must match the versions wry uses.
 webview2-com = "0.39"
 windows = { version = "0.62", features = [
+    "Win32_Globalization",
     "Win32_Graphics_Gdi",
     "Win32_Networking_WinInet",
     "Win32_Security_Cryptography",
