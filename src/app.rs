@@ -1,0 +1,1446 @@
+//! Connects the window, the accounts and their web pages.
+
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    path::{Path, PathBuf},
+    rc::{Rc, Weak},
+    sync::{Arc, Mutex},
+    task::{Poll, Waker},
+    thread,
+    time::{Duration, Instant},
+};
+
+use slint::{
+    ComponentHandle, Model, ModelRc, PlatformError, Timer, TimerMode, VecModel,
+    winit_030::{
+        EventResult, WinitWindowAccessor,
+        winit::{
+            event::WindowEvent,
+            keyboard::{Key, NamedKey},
+            platform::windows::{CornerPreference, WindowExtWindows},
+            window::{Theme as WindowTheme, Window},
+        },
+    },
+};
+use url::Url;
+use wry::WebContext;
+
+use crate::{
+    browser::{self, Area, Page, PageOptions, Placement},
+    config::{
+        Account, AccountDraft, Config, GroupColor, GroupStyle, LogoSource, Place, Row, SiteLogo,
+        Theme, ViewMode, parse_url,
+    },
+    picture::{self, Kind, Picture},
+    split::{Division, EMPTY, MAX_PAGES, Rect, Split},
+    ui::{
+        AccountForm, DividerView, Drag, DropPlace, GroupForm, GroupItem, GroupMember, ListRow,
+        Logic, LogoKind, LogoPlace, MainWindow, Mini, PageDivision, PaneView, Panel, RowKind,
+        Sites, ThemeChoice, UpdateState,
+    },
+    update::{self, Release},
+};
+
+/// How often Lente looks for a new version, besides when it opens.
+const UPDATE_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+/// Leaves the start of the app to the accounts.
+const UPDATE_DELAY: Duration = Duration::from_secs(5);
+/// Sides of the pictures in the list, as the interface draws them.
+const LIST_PHOTO: f32 = 42.0;
+const LIST_LOGO: f32 = 13.8;
+const FOLDER_PHOTO: f32 = 16.0;
+/// How much larger the settings show the account of the example.
+const SAMPLE_ZOOM: f32 = 2.3;
+const SUSPEND_CHECK_INTERVAL: Duration = Duration::from_secs(10);
+/// Width of the page in mobile mode, in logical pixels: a typical phone.
+const MOBILE_WIDTH: f32 = 412.0;
+/// The space between pages, and the bar above each when there are several. In logical pixels.
+const PAGE_GAP: f32 = 8.0;
+const PAGE_BAR: f32 = 32.0;
+/// The frame that marks the active page.
+const PAGE_FRAME: f32 = 2.0;
+/// How many accounts the tile of a closed folder shows.
+const FOLDER_PREVIEW: usize = 4;
+
+struct LoadedPage {
+    page: Page,
+    /// `None` while the page is on screen.
+    hidden_since: Option<Instant>,
+}
+
+/// What the open form will do to the photo when it is saved.
+enum PhotoChange {
+    Keep,
+    Set(Picture),
+    Remove,
+}
+
+/// The logo of a site, and the same picture ready to be shown.
+struct Logo {
+    picture: Picture,
+    image: slint::Image,
+}
+
+impl From<Picture> for Logo {
+    fn from(picture: Picture) -> Self {
+        Self { image: picture.to_slint(), picture }
+    }
+}
+
+/// An account on its way to a place among the pages.
+struct PageDrag {
+    id: i32,
+    /// How it would be if the account were dropped now.
+    preview: Split,
+}
+
+struct App {
+    /// For what the pages report later.
+    this: Weak<RefCell<App>>,
+    window: MainWindow,
+    data_dir: PathBuf,
+    config: Config,
+    context: WebContext,
+    /// Accounts without an entry here are suspended.
+    pages: HashMap<i32, LoadedPage>,
+    /// Where to return when a suspended account is opened again.
+    last_urls: HashMap<i32, Url>,
+    /// The accounts on screen.
+    split: Split,
+    drag: Option<PageDrag>,
+    photos: HashMap<i32, slint::Image>,
+    photo_change: PhotoChange,
+    /// The logos the sites have.
+    logos: HashMap<i32, Logo>,
+    /// Sites whose logo comes with Lente, sharp at any size.
+    known_sites: Vec<(Url, slint::Image)>,
+    /// The logos the user chose.
+    own_logos: HashMap<i32, slint::Image>,
+    /// The logo chosen in the open form.
+    new_logo: Option<Picture>,
+    dark: bool,
+    /// The new version, once found.
+    release: Option<Release>,
+    /// The new program, once downloaded.
+    downloaded: Option<PathBuf>,
+    /// The program to open after closing this one.
+    restart: Option<PathBuf>,
+}
+
+/// Shows the window and returns when the user closes it, with the program to open next if there
+/// was an update.
+pub fn run(data_dir: PathBuf, config: Config) -> Result<Option<PathBuf>, PlatformError> {
+    let window = MainWindow::new()?;
+    window.set_version(env!("CARGO_PKG_VERSION").into());
+    window.set_data_path(data_dir.display().to_string().into());
+
+    let ids = || config.accounts.iter().map(|account| account.id);
+    let photos = ids()
+        .filter_map(|id| Some((id, Picture::load(&data_dir, Kind::Photo, id)?.to_slint())))
+        .collect();
+    let logos = ids()
+        .filter_map(|id| Some((id, Picture::load(&data_dir, Kind::SiteLogo, id)?.into())))
+        .collect();
+    let own_logos = ids()
+        .filter_map(|id| Some((id, Picture::load(&data_dir, Kind::OwnLogo, id)?.to_slint())))
+        .collect();
+    let known_sites = window
+        .global::<Sites>()
+        .get_all()
+        .iter()
+        .map(|site| (Url::parse(&site.url).expect("the list has valid links"), site.logo))
+        .collect();
+    let app = Rc::new_cyclic(|this| {
+        RefCell::new(App {
+            this: this.clone(),
+            window: window.clone_strong(),
+            context: browser::context(&data_dir),
+            data_dir,
+            config,
+            pages: HashMap::new(),
+            last_urls: HashMap::new(),
+            split: Split::default(),
+            drag: None,
+            photos,
+            photo_change: PhotoChange::Keep,
+            logos,
+            known_sites,
+            own_logos,
+            new_logo: None,
+            dark: false,
+            release: None,
+            downloaded: None,
+            restart: None,
+        })
+    });
+    connect(&window, &app);
+    app.borrow_mut().apply_theme();
+    app.borrow().refresh_list();
+    // The system window does not exist until the event loop runs.
+    let ready = app.clone();
+    let handle = window.clone_strong();
+    slint::spawn_local(async move {
+        if let Ok(window) = handle.window().winit_window().await {
+            window.set_undecorated_shadow(true);
+            window.set_corner_preference(CornerPreference::Round);
+            ready.borrow_mut().apply_theme();
+        }
+    })
+    .map_err(|error| PlatformError::Other(error.to_string()))?;
+
+    let suspender = Timer::default();
+    suspender.start(TimerMode::Repeated, SUSPEND_CHECK_INTERVAL, {
+        let app = app.clone();
+        move || app.borrow_mut().suspend_idle(Instant::now())
+    });
+
+    let look_for_updates = {
+        let app = app.clone();
+        move || {
+            let mut app = app.borrow_mut();
+            if app.config.notify_updates {
+                app.check_update(false);
+            }
+        }
+    };
+    let updater = Timer::default();
+    updater.start(TimerMode::Repeated, UPDATE_INTERVAL, look_for_updates.clone());
+    Timer::single_shot(UPDATE_DELAY, look_for_updates);
+
+    window.run()?;
+    let mut app = app.borrow_mut();
+    // Pages are children of the window, so they go first.
+    app.pages.clear();
+    Ok(app.restart.take())
+}
+
+fn connect(window: &MainWindow, app: &Rc<RefCell<App>>) {
+    /// Connects a callback to a method of `App`.
+    macro_rules! on {
+        ($callback:ident, $method:ident $(, $argument:ident)*) => {{
+            let app = Rc::downgrade(app);
+            window.$callback(move |$($argument),*| {
+                if let Some(app) = app.upgrade() {
+                    app.borrow_mut().$method($($argument),*);
+                }
+            });
+        }};
+    }
+    on!(on_select, select, id);
+    on!(on_back, back);
+    on!(on_reload, reload);
+    on!(on_suspend, suspend_selected);
+    on!(on_set_mobile, set_mobile, mobile);
+    on!(on_add_account, add_account);
+    on!(on_edit_account, edit_account);
+    on!(on_save_account, save_account, form);
+    on!(on_remove_photo, remove_photo);
+    on!(on_delete_account, delete_account, id);
+    on!(on_open_settings, open_settings);
+    on!(on_close_panel, show_page);
+    on!(on_set_suspend_minutes, set_suspend_minutes, minutes);
+    on!(on_content_changed, place_pages);
+    on!(on_toggle_folder, toggle_folder, id);
+    on!(on_add_group, add_group);
+    on!(on_edit_group, edit_group, id);
+    on!(on_save_group, save_group, form);
+    on!(on_delete_group, delete_group, id);
+    on!(on_set_theme, set_theme, theme);
+    on!(on_set_logo_place, set_logo_place, place);
+    on!(on_set_inside, set_inside, index, inside);
+    on!(on_update, update);
+    on!(on_dismiss_update, dismiss_update);
+    on!(on_set_notify_updates, set_notify_updates, notify);
+    on!(on_divide, divide, division);
+    on!(on_add_page, add_page);
+    on!(on_close_page, close_page, id);
+    on!(on_move_divider, move_divider, vertical, to);
+    on!(on_reset_divider, reset_divider, vertical);
+    window.global::<Logic>().on_initials(|name| initials(&name).into());
+
+    let weak = window.as_weak();
+    window.on_drag(move || {
+        if let Some(window) = weak.upgrade() {
+            // Fails only if the button was released already, and then there is nothing to drag.
+            window.window().with_winit_window(|window| window.drag_window().ok());
+        }
+    });
+    let weak = Rc::downgrade(app);
+    window.on_choose_photo(move || choose_picture(&weak, "Elegir foto", App::set_photo));
+    let weak = Rc::downgrade(app);
+    window.on_choose_logo(move || choose_picture(&weak, "Elegir logo", App::set_own_logo));
+    let weak = Rc::downgrade(app);
+    window.global::<Drag>().on_dropped(move |id, target, place| {
+        if let Some(app) = weak.upgrade() {
+            app.borrow_mut().move_row(id, target, place);
+        }
+    });
+    let weak = Rc::downgrade(app);
+    window.global::<Drag>().on_moved(move || {
+        if let Some(app) = weak.upgrade() {
+            app.borrow_mut().drag_moved();
+        }
+    });
+    let weak = Rc::downgrade(app);
+    window.global::<Drag>().on_ended(move |accepted| {
+        if let Some(app) = weak.upgrade() {
+            app.borrow_mut().drag_ended(accepted);
+        }
+    });
+
+    let app = Rc::downgrade(app);
+    let weak_window = window.as_weak();
+    window.window().on_winit_window_event(move |_, event| {
+        if matches!(
+            event,
+            WindowEvent::Moved(_)
+                | WindowEvent::Resized(_)
+                | WindowEvent::ScaleFactorChanged { .. }
+                | WindowEvent::ThemeChanged(_)
+        ) {
+            let app = app.clone();
+            // Slint handles the event after this callback, so wait for the new layout.
+            Timer::single_shot(Duration::ZERO, move || {
+                if let Some(app) = app.upgrade() {
+                    app.borrow_mut().window_changed();
+                }
+            });
+        }
+        if let WindowEvent::KeyboardInput { event, .. } = event
+            && event.state.is_pressed()
+            && event.logical_key == Key::Named(NamedKey::Escape)
+            && let Some(window) = weak_window.upgrade()
+            && window.global::<Drag>().get_active()
+        {
+            let drag = window.global::<Drag>();
+            drag.set_active(false);
+            drag.invoke_ended(false);
+        }
+        EventResult::Propagate
+    });
+}
+
+/// Asks for a picture and hands it to the app.
+fn choose_picture(app: &Weak<RefCell<App>>, title: &'static str, done: fn(&mut App, &Path)) {
+    let Some(app) = app.upgrade() else { return };
+    // `App` must stay free while the dialog is open: the window keeps working behind it.
+    let choice = slint::spawn_local(async move {
+        let window = app.borrow().window.clone_strong();
+        let mut dialog = rfd::AsyncFileDialog::new()
+            .set_title(title)
+            .add_filter("Imágenes", &picture::EXTENSIONS);
+        if let Ok(parent) = window.window().winit_window().await {
+            dialog = dialog.set_parent(&*parent);
+        }
+        if let Some(file) = dialog.pick_file().await {
+            done(&mut app.borrow_mut(), file.path());
+        }
+    });
+    choice.expect("callbacks run inside the event loop");
+}
+
+impl App {
+    fn selected(&self) -> Option<i32> {
+        self.split.selected()
+    }
+
+    fn select(&mut self, id: i32) {
+        self.split.select(id);
+        self.show_page();
+        self.focus_page();
+    }
+
+    /// With several pages, the keyboard goes to the active one.
+    fn focus_page(&self) {
+        if self.split.pages.len() > 1 {
+            self.with_selected_page(Page::focus);
+        }
+    }
+
+    /// Shows the accounts of the division, loading those that were suspended.
+    fn show_page(&mut self) {
+        self.window.set_panel(Panel::Page);
+        self.window.set_error(Default::default());
+        self.hide_pages_except(&self.split.pages.clone());
+        for (id, rect) in self.split.pages.clone().into_iter().zip(self.split.rects()) {
+            if let Err(error) = self.open(id, rect) {
+                self.window.set_error(format!("No se pudo abrir la cuenta: {error}").into());
+            }
+        }
+        self.refresh_list();
+    }
+
+    fn divide(&mut self, division: PageDivision) {
+        self.split.divide(match division {
+            PageDivision::One => Division::One,
+            PageDivision::Columns => Division::Columns,
+            PageDivision::Rows => Division::Rows,
+            PageDivision::TwoTop => Division::TwoTop,
+            PageDivision::TwoBottom => Division::TwoBottom,
+            PageDivision::TwoLeft => Division::TwoLeft,
+            PageDivision::TwoRight => Division::TwoRight,
+            PageDivision::Grid => Division::Grid,
+        });
+        self.place_pages();
+    }
+
+    fn add_page(&mut self) {
+        self.split.add_place();
+        self.show_page();
+    }
+
+    fn close_page(&mut self, id: i32) {
+        self.split.close_account(id);
+        self.show_page();
+    }
+
+    /// Moves a line between pages to a point of the content area, in logical pixels.
+    fn move_divider(&mut self, vertical: bool, to: f32) {
+        let window = &self.window;
+        let side = if vertical { window.get_content_width() } else { window.get_content_height() };
+        self.split.move_line(vertical, to / side);
+        self.place_pages();
+    }
+
+    fn reset_divider(&mut self, vertical: bool) {
+        self.split.move_line(vertical, 0.5);
+        self.place_pages();
+    }
+
+    /// Makes room for the dragged account where the pointer is.
+    fn drag_moved(&mut self) {
+        let window = self.window.clone_strong();
+        let drag = window.global::<Drag>();
+        let id = drag.get_item().id;
+        if window.get_panel() != Panel::Page || self.config.get(id).is_none() {
+            return;
+        }
+        let x = (drag.get_x() - window.get_content_x()) / window.get_content_width();
+        let y = (drag.get_y() - window.get_content_y()) / window.get_content_height();
+        let inside = (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y);
+        if self.drag.is_none() {
+            if !inside {
+                return;
+            }
+            // Nothing can be drawn over a web page, so cards stand for them meanwhile.
+            self.hide_pages();
+            window.set_arranging(true);
+        }
+        let preview = if inside { self.split.drag(id, x, y) } else { self.split.clone() };
+        if self.drag.as_ref().is_none_or(|drag| drag.preview != preview) {
+            self.drag = Some(PageDrag { id, preview });
+            self.refresh_panes();
+        }
+    }
+
+    fn drag_ended(&mut self, accepted: bool) {
+        let Some(drag) = self.drag.take() else { return };
+        self.window.set_arranging(false);
+        if accepted {
+            self.split = drag.preview;
+        }
+        self.show_page();
+        self.focus_page();
+    }
+
+    /// Someone clicked on a page: the controls act on it from now on.
+    fn page_focused(&mut self, id: i32) {
+        if self.window.get_panel() == Panel::Page
+            && self.drag.is_none()
+            && self.split.contains(id)
+            && self.selected() != Some(id)
+        {
+            self.split.select(id);
+            self.refresh_list();
+        }
+    }
+
+    fn open(&mut self, id: i32, rect: Rect) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(account) = self.config.get(id) else { return Ok(()) };
+        let placement = self.placement(rect, account.mode);
+        if let Some(loaded) = self.pages.get_mut(&id) {
+            loaded.page.show(placement)?;
+            loaded.hidden_since = None;
+            return Ok(());
+        }
+        let url = self.last_urls.get(&id).unwrap_or(&account.url).as_str();
+        let (profile, mode, dark) = (account.profile(), account.mode, self.dark);
+        let options = PageOptions { profile: &profile, url, mode, placement, dark };
+        let this = self.this.clone();
+        let on_logo = move |address, png: Vec<u8>| {
+            let this = this.clone();
+            // `App` can be in use when the page reports it.
+            Timer::single_shot(Duration::ZERO, move || {
+                if let Some(app) = this.upgrade() {
+                    app.borrow_mut().set_site_logo(id, &address, &png);
+                }
+            });
+        };
+        let this = self.this.clone();
+        let on_focus = move || {
+            let this = this.clone();
+            Timer::single_shot(Duration::ZERO, move || {
+                if let Some(app) = this.upgrade() {
+                    app.borrow_mut().page_focused(id);
+                }
+            });
+        };
+        let page = self
+            .window
+            .window()
+            .with_winit_window(|window| {
+                Page::open(window, &mut self.context, options, on_logo, on_focus)
+            })
+            .ok_or("la ventana todavía no está lista")??;
+        self.pages.insert(id, LoadedPage { page, hidden_since: None });
+        Ok(())
+    }
+
+    /// Keeps the logo of the account's own site. Other sites, such as a login page, do not count.
+    fn set_site_logo(&mut self, id: i32, address: &Url, png: &[u8]) {
+        if !self.config.get(id).is_some_and(|account| is_same_site(&account.url, address)) {
+            return;
+        }
+        // A site can have no logo, or a broken one. The account then shows none.
+        let Ok(picture) = Picture::site_logo(png) else { return };
+        if self.logos.get(&id).is_some_and(|logo| logo.picture == picture) {
+            return;
+        }
+        if let Err(error) = picture.save(&self.data_dir, Kind::SiteLogo, id) {
+            self.window.set_error(format!("No se pudo guardar el logo del sitio: {error}").into());
+        }
+        self.logos.insert(id, picture.into());
+        self.refresh_list();
+    }
+
+    fn remove_site_logo(&mut self, id: i32) {
+        self.logos.remove(&id);
+        if let Err(error) = Picture::delete(&self.data_dir, Kind::SiteLogo, id) {
+            self.window.set_error(format!("No se pudo borrar el logo del sitio: {error}").into());
+        }
+    }
+
+    /// Hides whatever is on screen and starts counting its idle time.
+    fn hide_pages(&mut self) {
+        self.hide_pages_except(&[]);
+    }
+
+    fn hide_pages_except(&mut self, shown: &[i32]) {
+        for (_, loaded) in self
+            .pages
+            .iter_mut()
+            .filter(|(id, loaded)| loaded.hidden_since.is_none() && !shown.contains(id))
+        {
+            loaded.hidden_since = Some(Instant::now());
+            if let Err(error) = loaded.page.hide() {
+                self.window.set_error(error.to_string().into());
+            }
+        }
+    }
+
+    fn suspend(&mut self, id: i32) {
+        if let Some(loaded) = self.pages.remove(&id)
+            && let Some(url) = loaded.page.url()
+        {
+            self.last_urls.insert(id, url);
+        }
+    }
+
+    fn suspend_selected(&mut self) {
+        if let Some(id) = self.selected() {
+            self.split.close_account(id);
+            self.suspend(id);
+        }
+        self.show_page();
+    }
+
+    fn suspend_idle(&mut self, now: Instant) {
+        let minutes = self.config.suspend_after_minutes;
+        let idle: Vec<i32> = self
+            .pages
+            .iter()
+            .filter(|(id, loaded)| {
+                is_idle(loaded.hidden_since, now, minutes)
+                    && self.config.get(**id).is_some_and(|account| !account.keep_active)
+                    && !loaded.page.is_playing_audio()
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        if idle.is_empty() {
+            return;
+        }
+        for id in idle {
+            self.suspend(id);
+        }
+        self.refresh_list();
+    }
+
+    fn back(&mut self) {
+        self.with_selected_page(Page::back);
+    }
+
+    fn reload(&mut self) {
+        let Some(id) = self.selected() else { return };
+        if self.pages.get(&id).is_some_and(|loaded| loaded.page.reload().is_err()) {
+            // The engine closed, for example because of a failure. Every page shares it, so all of
+            // them start over.
+            for id in self.pages.keys().copied().collect::<Vec<_>>() {
+                self.suspend(id);
+            }
+            self.show_page();
+        }
+    }
+
+    fn with_selected_page(
+        &self,
+        action: impl FnOnce(&Page) -> Result<(), Box<dyn std::error::Error>>,
+    ) {
+        if let Some(loaded) = self.selected().and_then(|id| self.pages.get(&id))
+            && let Err(error) = action(&loaded.page)
+        {
+            self.window.set_error(error.to_string().into());
+        }
+    }
+
+    /// The user agent is fixed when a page is created, so the page is opened again.
+    fn set_mobile(&mut self, mobile: bool) {
+        let mode = view_mode(mobile);
+        let Some(id) = self.selected() else { return };
+        let Some(account) = self.config.accounts.iter_mut().find(|a| a.id == id) else { return };
+        if account.mode == mode {
+            return;
+        }
+        account.mode = mode;
+        self.suspend(id);
+        self.show_page();
+        self.save();
+    }
+
+    fn add_account(&mut self) {
+        self.open_form(AccountForm { tone: self.config.next_id(), ..Default::default() });
+    }
+
+    fn edit_account(&mut self) {
+        let Some(account) = self.selected().and_then(|id| self.config.get(id)) else { return };
+        let id = account.id;
+        let form = AccountForm {
+            id,
+            name: account.name.as_str().into(),
+            url: account.url.as_str().into(),
+            mobile: account.mode == ViewMode::Mobile,
+            keep_active: account.keep_active,
+            tone: id,
+            photo: self.photos.get(&account.id).cloned().unwrap_or_default(),
+            has_photo: self.photos.contains_key(&account.id),
+            group: account.group.unwrap_or_default(),
+            logo: match account.logo {
+                LogoSource::Site => LogoKind::Site,
+                LogoSource::Own => LogoKind::Own,
+                LogoSource::None => LogoKind::None,
+            },
+            has_site_logo: self.site_logo(account).is_some(),
+            site_logo: self.site_logo(account).unwrap_or_default(),
+            own_logo: self.own_logos.get(&id).cloned().unwrap_or_default(),
+            has_own_logo: self.own_logos.contains_key(&id),
+        };
+        self.open_form(form);
+    }
+
+    fn set_photo(&mut self, path: &Path) {
+        let mut form = self.window.get_form();
+        match Picture::photo(path) {
+            Ok(photo) => {
+                form.photo = photo.to_slint();
+                form.has_photo = true;
+                self.window.set_form(form);
+                self.window.set_error(Default::default());
+                self.photo_change = PhotoChange::Set(photo);
+            }
+            Err(error) => {
+                self.window.set_error(format!("No se pudo abrir la foto: {error}").into())
+            }
+        }
+    }
+
+    fn set_own_logo(&mut self, path: &Path) {
+        let mut form = self.window.get_form();
+        match Picture::own_logo(path) {
+            Ok(logo) => {
+                form.own_logo = logo.to_slint();
+                form.has_own_logo = true;
+                form.logo = LogoKind::Own;
+                self.window.set_form(form);
+                self.window.set_error(Default::default());
+                self.new_logo = Some(logo);
+            }
+            Err(error) => {
+                self.window.set_error(format!("No se pudo abrir el logo: {error}").into())
+            }
+        }
+    }
+
+    fn save_own_logo(&mut self, id: i32) {
+        let Some(logo) = self.new_logo.take() else { return };
+        self.own_logos.insert(id, logo.to_slint());
+        self.refresh_list();
+        if let Err(error) = logo.save(&self.data_dir, Kind::OwnLogo, id) {
+            self.window.set_error(format!("No se pudo guardar el logo: {error}").into());
+        }
+    }
+
+    fn remove_photo(&mut self) {
+        let mut form = self.window.get_form();
+        form.photo = Default::default();
+        form.has_photo = false;
+        self.window.set_form(form);
+        self.photo_change = PhotoChange::Remove;
+    }
+
+    /// Applies the change made in the form.
+    fn save_photo(&mut self, id: i32) {
+        let result = match std::mem::replace(&mut self.photo_change, PhotoChange::Keep) {
+            PhotoChange::Keep => return,
+            PhotoChange::Set(photo) => {
+                self.photos.insert(id, photo.to_slint());
+                photo.save(&self.data_dir, Kind::Photo, id).map_err(|error| error.to_string())
+            }
+            PhotoChange::Remove => {
+                self.photos.remove(&id);
+                Picture::delete(&self.data_dir, Kind::Photo, id).map_err(|error| error.to_string())
+            }
+        };
+        self.refresh_list();
+        if let Err(error) = result {
+            self.window.set_error(format!("No se pudo guardar la foto: {error}").into());
+        }
+    }
+
+    fn open_form(&mut self, form: AccountForm) {
+        self.photo_change = PhotoChange::Keep;
+        self.new_logo = None;
+        self.hide_pages();
+        self.window.set_error(Default::default());
+        self.window.set_form(form);
+        self.window.set_panel(Panel::Account);
+    }
+
+    fn save_account(&mut self, form: AccountForm) {
+        let Some(url) = parse_url(&form.url) else {
+            return self
+                .window
+                .set_error("El link no es válido. Ejemplo: https://www.instagram.com".into());
+        };
+        let name = match form.name.trim() {
+            "" => url.host_str().unwrap_or_default().trim_start_matches("www."),
+            name => name,
+        };
+        let draft = AccountDraft {
+            name: name.into(),
+            url: url.clone(),
+            mode: view_mode(form.mobile),
+            keep_active: form.keep_active,
+            group: (form.group != 0).then_some(form.group),
+            logo: match form.logo {
+                LogoKind::Site => LogoSource::Site,
+                LogoKind::Own => LogoSource::Own,
+                LogoKind::None => LogoSource::None,
+            },
+        };
+        let id = match self.config.get(form.id) {
+            Some(old) => {
+                let url_changed = old.url != draft.url;
+                if url_changed || old.mode != draft.mode {
+                    self.suspend(form.id);
+                }
+                if url_changed {
+                    self.last_urls.remove(&form.id);
+                    self.remove_site_logo(form.id);
+                }
+                self.config.update(form.id, draft);
+                form.id
+            }
+            None => self.config.add(draft),
+        };
+        self.select(id);
+        self.save_photo(id);
+        self.save_own_logo(id);
+        self.save();
+    }
+
+    fn delete_account(&mut self, id: i32) {
+        let Some(account) = self.config.get(id) else { return };
+        let profile = account.profile();
+        if let Err(error) = self.delete_profile(id, &profile) {
+            return self.window.set_error(
+                format!("No se pudieron borrar los datos de la cuenta: {error}").into(),
+            );
+        }
+        self.last_urls.remove(&id);
+        self.config.remove(id);
+        self.split.close_account(id);
+        self.show_page();
+        self.remove_site_logo(id);
+        self.own_logos.remove(&id);
+        if let Err(error) = Picture::delete(&self.data_dir, Kind::OwnLogo, id) {
+            self.window.set_error(format!("No se pudo borrar el logo: {error}").into());
+        }
+        self.photo_change = PhotoChange::Remove;
+        self.save_photo(id);
+        self.save();
+    }
+
+    fn delete_profile(&mut self, id: i32, profile: &str) -> Result<(), Box<dyn std::error::Error>> {
+        // WebView2 deletes a profile through one of its pages, so a suspended account needs one.
+        let page = match self.pages.remove(&id) {
+            Some(loaded) => loaded.page,
+            None => self
+                .window
+                .window()
+                .with_winit_window(|window| {
+                    let options = PageOptions {
+                        profile,
+                        url: "about:blank",
+                        mode: ViewMode::Desktop,
+                        placement: Placement::default(),
+                        dark: self.dark,
+                    };
+                    Page::open(window, &mut self.context, options, |_, _| {}, || {})
+                })
+                .ok_or("la ventana todavía no está lista")??,
+        };
+        page.delete_profile()
+    }
+
+    fn move_row(&mut self, id: i32, target: i32, place: DropPlace) {
+        let place = match place {
+            DropPlace::Nowhere => return,
+            DropPlace::Before => Place::Before,
+            DropPlace::Into => Place::Into,
+            DropPlace::After => Place::After,
+        };
+        self.config.move_row(id, (target != 0).then_some(target), place);
+        self.refresh_list();
+        self.save();
+    }
+
+    fn toggle_folder(&mut self, id: i32) {
+        if let Some(group) = self.config.groups.iter_mut().find(|g| g.id == id) {
+            group.closed = !group.closed;
+            self.refresh_list();
+            self.save();
+        }
+    }
+
+    fn add_group(&mut self) {
+        self.open_group_form(GroupForm { folder: true, ..Default::default() });
+    }
+
+    fn edit_group(&mut self, id: i32) {
+        let Some(group) = self.config.groups.iter().find(|g| g.id == id) else { return };
+        self.open_group_form(GroupForm {
+            id,
+            name: group.name.as_str().into(),
+            folder: group.style == GroupStyle::Folder,
+            color: group.color as i32,
+        });
+    }
+
+    fn open_group_form(&mut self, form: GroupForm) {
+        self.hide_pages();
+        self.window.set_error(Default::default());
+        let members = self.config.accounts.iter().map(|account| GroupMember {
+            account: self.account_row(account),
+            inside: account.group == Some(form.id),
+        });
+        self.window.set_group_members(model(members));
+        self.preview_group();
+        self.window.set_group_form(form);
+        self.window.set_panel(Panel::Group);
+    }
+
+    fn set_inside(&mut self, index: i32, inside: bool) {
+        let members = self.window.get_group_members();
+        if let Some(member) = members.row_data(index as usize) {
+            members.set_row_data(index as usize, GroupMember { inside, ..member });
+        }
+        self.preview_group();
+    }
+
+    /// Shows the folder of the open form with the accounts marked so far.
+    fn preview_group(&self) {
+        let members = self.window.get_group_members();
+        let inside: Vec<ListRow> =
+            members.iter().filter(|member| member.inside).map(|member| member.account).collect();
+        self.window.set_group_minis(model(inside.iter().take(FOLDER_PREVIEW).map(|row| Mini {
+            id: row.id,
+            photo: self.shown_at(&row.photo, FOLDER_PHOTO),
+            has_photo: row.has_photo,
+        })));
+        self.window.set_group_preview(model(inside.into_iter()));
+    }
+
+    fn save_group(&mut self, form: GroupForm) {
+        let name = form.name.trim();
+        if name.is_empty() {
+            return self.window.set_error("Escribe un nombre para el grupo.".into());
+        }
+        let style = if form.folder { GroupStyle::Folder } else { GroupStyle::Separator };
+        let color = GroupColor::ALL.get(form.color as usize).copied().unwrap_or_default();
+        let members: Vec<i32> = self
+            .window
+            .get_group_members()
+            .iter()
+            .filter(|member| member.inside)
+            .map(|member| member.account.id)
+            .collect();
+        self.config.save_group(form.id, name.into(), style, color, &members);
+        self.show_page();
+        self.save();
+    }
+
+    fn delete_group(&mut self, id: i32) {
+        self.config.remove_group(id);
+        self.show_page();
+        self.save();
+    }
+
+    /// The one button for updates does what comes next.
+    fn update(&mut self) {
+        match self.window.get_update_state() {
+            UpdateState::Checking | UpdateState::Downloading => {}
+            UpdateState::Available => self.download_update(),
+            UpdateState::Ready => self.install_update(),
+            UpdateState::Idle | UpdateState::Current | UpdateState::Failed => {
+                self.check_update(true);
+            }
+        }
+    }
+
+    fn check_update(&mut self, asked: bool) {
+        if matches!(
+            self.window.get_update_state(),
+            UpdateState::Checking | UpdateState::Downloading | UpdateState::Ready
+        ) {
+            return;
+        }
+        self.window.set_update_state(UpdateState::Checking);
+        let data_dir = self.data_dir.clone();
+        self.in_background(
+            move || (update::check(&data_dir), asked),
+            |app, (result, asked)| match result {
+                Ok(Some(release)) => {
+                    app.window.set_update_version(release.version.as_str().into());
+                    app.window.set_update_announced(
+                        app.config.notify_updates
+                            && app.config.skipped_version.as_ref() != Some(&release.version),
+                    );
+                    app.release = Some(release);
+                    app.window.set_update_state(UpdateState::Available);
+                }
+                Ok(None) => app.window.set_update_state(UpdateState::Current),
+                Err(error) if asked => app.update_failed(&error),
+                // Nobody asked, so a computer without internet gets no message.
+                Err(_) => app.window.set_update_state(UpdateState::Idle),
+            },
+        );
+    }
+
+    fn download_update(&mut self) {
+        let Some(release) = self.release.clone() else { return };
+        self.window.set_update_state(UpdateState::Downloading);
+        self.in_background(
+            move || update::fetch(&release),
+            |app, result| match result {
+                Ok(program) => {
+                    app.downloaded = Some(program);
+                    app.window.set_update_state(UpdateState::Ready);
+                }
+                Err(error) => app.update_failed(&error),
+            },
+        );
+    }
+
+    fn install_update(&mut self) {
+        let Some(new) = &self.downloaded else { return };
+        let result = update::install(new).map_err(|error| error.to_string()).and_then(|program| {
+            self.restart = Some(program);
+            self.window.hide().map_err(|error| error.to_string())
+        });
+        if let Err(error) = result {
+            self.update_failed(&format!("No se pudo instalar: {error}"));
+        }
+    }
+
+    fn update_failed(&self, error: &str) {
+        self.window.set_update_error(error.into());
+        self.window.set_update_state(UpdateState::Failed);
+    }
+
+    fn dismiss_update(&mut self) {
+        self.config.skipped_version = self.release.as_ref().map(|r| r.version.clone());
+        self.window.set_update_announced(false);
+        self.save();
+    }
+
+    fn set_notify_updates(&mut self, notify: bool) {
+        self.config.notify_updates = notify;
+        if !notify {
+            self.window.set_update_announced(false);
+        }
+        self.save();
+    }
+
+    /// Runs slow work on another thread, then hands its result to the app.
+    fn in_background<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> T + Send + 'static,
+        done: impl FnOnce(&mut Self, T) + 'static,
+    ) {
+        let shared = Arc::new(Mutex::new((None::<T>, None::<Waker>)));
+        thread::spawn({
+            let shared = shared.clone();
+            move || {
+                let result = work();
+                let mut shared = shared.lock().expect("nothing panics while holding it");
+                shared.0 = Some(result);
+                if let Some(waker) = shared.1.take() {
+                    waker.wake();
+                }
+            }
+        });
+        let this = self.this.clone();
+        let waiting = slint::spawn_local(async move {
+            let result = std::future::poll_fn(|context| {
+                let mut shared = shared.lock().expect("nothing panics while holding it");
+                match shared.0.take() {
+                    Some(result) => Poll::Ready(result),
+                    None => {
+                        shared.1 = Some(context.waker().clone());
+                        Poll::Pending
+                    }
+                }
+            })
+            .await;
+            if let Some(app) = this.upgrade() {
+                done(&mut app.borrow_mut(), result);
+            }
+        });
+        waiting.expect("the app runs inside the event loop");
+    }
+
+    fn set_theme(&mut self, theme: ThemeChoice) {
+        self.config.theme = match theme {
+            ThemeChoice::System => Theme::System,
+            ThemeChoice::Light => Theme::Light,
+            ThemeChoice::Dark => Theme::Dark,
+        };
+        self.apply_theme();
+        self.save();
+    }
+
+    fn apply_theme(&mut self) {
+        let dark = match self.config.theme {
+            Theme::Light => false,
+            Theme::Dark => true,
+            Theme::System => {
+                let theme = self.window.window().with_winit_window(Window::theme).flatten();
+                theme == Some(WindowTheme::Dark)
+            }
+        };
+        self.window.invoke_set_dark(dark);
+        if dark == self.dark {
+            return;
+        }
+        self.dark = dark;
+        for loaded in self.pages.values() {
+            if let Err(error) = loaded.page.set_dark(dark) {
+                self.window.set_error(error.to_string().into());
+            }
+        }
+    }
+
+    fn set_logo_place(&mut self, place: LogoPlace) {
+        self.config.site_logo = match place {
+            LogoPlace::TopLeft => SiteLogo::TopLeft,
+            LogoPlace::TopRight => SiteLogo::TopRight,
+            LogoPlace::BottomLeft => SiteLogo::BottomLeft,
+            LogoPlace::BottomRight => SiteLogo::BottomRight,
+            LogoPlace::Hidden => SiteLogo::Hidden,
+        };
+        self.save();
+    }
+
+    fn open_settings(&mut self) {
+        self.hide_pages();
+        self.window.set_error(Default::default());
+        self.window.set_suspend_minutes(self.config.suspend_after_minutes as i32);
+        let accounts = &self.config.accounts;
+        let sample = accounts
+            .iter()
+            .find(|account| Some(account.id) == self.selected())
+            .or_else(|| accounts.iter().find(|account| self.site_logo(account).is_some()))
+            .or(accounts.first());
+        // It is shown larger than in the list.
+        let sample = sample.map(|account| self.account_row_at(account, SAMPLE_ZOOM));
+        self.window.set_sample(sample.unwrap_or_default());
+        self.window.set_theme(match self.config.theme {
+            Theme::System => ThemeChoice::System,
+            Theme::Light => ThemeChoice::Light,
+            Theme::Dark => ThemeChoice::Dark,
+        });
+        self.window.set_notify_updates(self.config.notify_updates);
+        self.window.set_panel(Panel::Settings);
+    }
+
+    fn set_suspend_minutes(&mut self, minutes: i32) {
+        self.config.suspend_after_minutes = minutes.max(0) as u32;
+        self.save();
+    }
+
+    fn save(&self) {
+        if let Err(error) = self.config.save(&self.data_dir) {
+            self.window.set_error(format!("No se pudieron guardar los cambios: {error}").into());
+        }
+    }
+
+    fn refresh_list(&self) {
+        let rows: Vec<ListRow> =
+            self.config.rows().into_iter().map(|row| self.list_row(row)).collect();
+        update(&self.window.get_rows(), rows, |rows| self.window.set_rows(rows));
+        self.window.set_has_accounts(!self.config.accounts.is_empty());
+        let groups = self.config.groups.iter().filter(|g| g.style == GroupStyle::Folder);
+        self.window.set_groups(model(
+            groups.map(|group| GroupItem { id: group.id, name: group.name.as_str().into() }),
+        ));
+        self.window.set_logo_place(match self.config.site_logo {
+            SiteLogo::TopLeft => LogoPlace::TopLeft,
+            SiteLogo::TopRight => LogoPlace::TopRight,
+            SiteLogo::BottomLeft => LogoPlace::BottomLeft,
+            SiteLogo::BottomRight => LogoPlace::BottomRight,
+            SiteLogo::Hidden => LogoPlace::Hidden,
+        });
+
+        self.refresh_panes();
+        let selected = self.selected().and_then(|id| self.config.get(id));
+        self.window.set_selected(selected.map_or(0, |a| a.id));
+        self.window.set_selected_name(selected.map_or("", |a| a.name.as_str()).into());
+        self.window.set_selected_mobile(selected.is_some_and(|a| a.mode == ViewMode::Mobile));
+    }
+
+    fn list_row(&self, row: Row) -> ListRow {
+        match row {
+            Row::Account(account) => self.account_row(account),
+            Row::Member { account, last } => {
+                let group = account.group.and_then(|id| self.config.group(id));
+                ListRow {
+                    kind: RowKind::Member,
+                    last,
+                    color: group.map_or(0, |group| group.color as i32),
+                    ..self.account_row(account)
+                }
+            }
+            Row::Separator(group) => ListRow {
+                kind: RowKind::Separator,
+                id: group.id,
+                name: group.name.as_str().into(),
+                ..Default::default()
+            },
+            Row::Folder { group, members } => ListRow {
+                kind: RowKind::Folder,
+                id: group.id,
+                name: group.name.as_str().into(),
+                open: !group.closed,
+                color: group.color as i32,
+                last: group.closed || members.is_empty(),
+                holds_selected: members.iter().any(|account| self.selected() == Some(account.id)),
+                minis: model(members.iter().take(FOLDER_PREVIEW).map(|account| {
+                    Mini {
+                        id: account.id,
+                        photo: self
+                            .photos
+                            .get(&account.id)
+                            .map(|photo| self.shown_at(photo, FOLDER_PHOTO))
+                            .unwrap_or_default(),
+                        has_photo: self.photos.contains_key(&account.id),
+                    }
+                })),
+                ..Default::default()
+            },
+        }
+    }
+
+    /// The logo of the account's site: the one Lente brings, or the one the page gave.
+    fn site_logo(&self, account: &Account) -> Option<slint::Image> {
+        let known = self.known_sites.iter().find(|(url, _)| is_known_site(&account.url, url));
+        known
+            .map(|(_, logo)| logo)
+            .or_else(|| self.logos.get(&account.id).map(|logo| &logo.image))
+            .cloned()
+    }
+
+    /// A picture ready to be shown with this side, in logical pixels.
+    fn shown_at(&self, image: &slint::Image, side: f32) -> slint::Image {
+        picture::shrink(image, (side * self.window.window().scale_factor()).round() as u32)
+    }
+
+    fn account_row(&self, account: &Account) -> ListRow {
+        self.account_row_at(account, 1.0)
+    }
+
+    /// The account as the list shows it, with pictures for `zoom` times its size there.
+    fn account_row_at(&self, account: &Account, zoom: f32) -> ListRow {
+        let logo = match account.logo {
+            LogoSource::Site => self.site_logo(account),
+            LogoSource::Own => self.own_logos.get(&account.id).cloned(),
+            LogoSource::None => None,
+        };
+        let photo = self.photos.get(&account.id);
+        ListRow {
+            kind: RowKind::Account,
+            id: account.id,
+            name: account.name.as_str().into(),
+            initials: initials(&account.name).into(),
+            loaded: self.pages.contains_key(&account.id),
+            on_screen: self.split.contains(account.id),
+            photo: photo.map(|p| self.shown_at(p, LIST_PHOTO * zoom)).unwrap_or_default(),
+            has_photo: photo.is_some(),
+            has_logo: logo.is_some(),
+            logo: logo.map(|l| self.shown_at(&l, LIST_LOGO * zoom)).unwrap_or_default(),
+            ..Default::default()
+        }
+    }
+
+    /// The window moved, changed size or the theme of Windows changed.
+    fn window_changed(&mut self) {
+        self.apply_theme();
+        self.place_pages();
+    }
+
+    /// Fits the page on screen to the window.
+    /// Puts the pages and what surrounds them where they go now.
+    fn place_pages(&self) {
+        self.refresh_panes();
+        for (id, rect) in self.split.pages.iter().zip(self.split.rects()) {
+            let (Some(account), Some(loaded)) = (self.config.get(*id), self.pages.get(id)) else {
+                continue;
+            };
+            if let Err(error) = loaded.page.place(self.placement(rect, account.mode)) {
+                self.window.set_error(error.to_string().into());
+            }
+            loaded.page.window_moved();
+        }
+    }
+
+    /// Updates the bars and the lines of the pages, or their cards during a drag.
+    fn refresh_panes(&self) {
+        let split = self.drag.as_ref().map_or(&self.split, |drag| &drag.preview);
+        // During a drag the cards keep their order, so each one slides to its new place.
+        let mut order = self.split.pages.clone();
+        order.extend(split.pages.iter().filter(|id| !self.split.contains(**id)));
+        order.retain(|id| split.contains(*id));
+        let rects = split.rects();
+        let panes = order.into_iter().filter_map(|id| {
+            let place = split.pages.iter().position(|page| *page == id)?;
+            let [x, y, width, height] = self.pane_area(rects[place]);
+            Some(PaneView {
+                item: self.config.get(id).map(|a| self.account_row(a)).unwrap_or_default(),
+                x,
+                y,
+                width,
+                height,
+                active: place == split.active,
+                dragged: self.drag.as_ref().is_some_and(|drag| drag.id == id),
+            })
+        });
+        update(&self.window.get_panes(), panes.collect(), |rows| self.window.set_panes(rows));
+
+        let dividers = split.lines().into_iter().map(|line| {
+            let [x, y, width, height] = self.pane_area(line.rect);
+            // Both sides of a line are inner sides, so its area comes out inside out.
+            if line.vertical {
+                DividerView { vertical: true, x: x - PAGE_GAP, y, width: PAGE_GAP, height }
+            } else {
+                DividerView { vertical: false, x, y: y - PAGE_GAP, width, height: PAGE_GAP }
+            }
+        });
+        update(&self.window.get_dividers(), dividers.collect(), |rows| {
+            self.window.set_dividers(rows);
+        });
+        self.window.set_division(match split.division {
+            Division::One => PageDivision::One,
+            Division::Columns => PageDivision::Columns,
+            Division::Rows => PageDivision::Rows,
+            Division::TwoTop => PageDivision::TwoTop,
+            Division::TwoBottom => PageDivision::TwoBottom,
+            Division::TwoLeft => PageDivision::TwoLeft,
+            Division::TwoRight => PageDivision::TwoRight,
+            Division::Grid => PageDivision::Grid,
+        });
+        self.window.set_can_add_page(
+            !split.pages.is_empty() && split.pages.len() < MAX_PAGES && !split.contains(EMPTY),
+        );
+    }
+
+    /// Left, top, width and height of a place inside the content area, in logical pixels.
+    fn pane_area(&self, rect: Rect) -> [f32; 4] {
+        let (width, height) = (self.window.get_content_width(), self.window.get_content_height());
+        // Pages leave a gap between them, but not at the edges of the window.
+        let start = |v: f32| if v > 0.0 { PAGE_GAP / 2.0 } else { 0.0 };
+        let end = |v: f32| if v < 1.0 { PAGE_GAP / 2.0 } else { 0.0 };
+        let (x, y) = (rect.left * width + start(rect.left), rect.top * height + start(rect.top));
+        let right = rect.right * width - end(rect.right);
+        let bottom = rect.bottom * height - end(rect.bottom);
+        [x, y, right - x, bottom - y]
+    }
+
+    fn placement(&self, rect: Rect, mode: ViewMode) -> Placement {
+        let window = &self.window;
+        let scale = window.window().scale_factor();
+        let [x, y, width, height] = self.pane_area(rect);
+        let (x, y) = (window.get_content_x() + x, window.get_content_y() + y);
+        let radius = window.get_content_radius();
+        let several = self.split.pages.len() > 1;
+        let (area, radius) = if several {
+            let (width, height) = (width - 2.0 * PAGE_FRAME, height - PAGE_BAR - PAGE_FRAME);
+            let area = page_area(x + PAGE_FRAME, y + PAGE_BAR, width, height, scale, mode);
+            (area, radius - PAGE_FRAME)
+        } else {
+            (page_area(x, y, width, height, scale, mode), radius)
+        };
+        Placement { area, radius: (radius * scale).round() as i32, square_top: several }
+    }
+}
+
+/// Changes the rows on screen instead of replacing them, so a change does not interrupt a drag.
+fn update<T: Clone + 'static>(shown: &ModelRc<T>, rows: Vec<T>, replace: impl FnOnce(ModelRc<T>)) {
+    let Some(shown) = shown.as_any().downcast_ref::<VecModel<T>>() else {
+        return replace(model(rows.into_iter()));
+    };
+    while shown.row_count() > rows.len() {
+        shown.remove(shown.row_count() - 1);
+    }
+    for (index, row) in rows.into_iter().enumerate() {
+        if index < shown.row_count() {
+            shown.set_row_data(index, row);
+        } else {
+            shown.push(row);
+        }
+    }
+}
+
+fn model<T: Clone + 'static>(items: impl Iterator<Item = T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(items.collect::<Vec<T>>()))
+}
+
+/// Whether both addresses belong to one site: "instagram.com" and "www.instagram.com" do.
+fn is_same_site(a: &Url, b: &Url) -> bool {
+    let host = |url: &Url| url.host_str().map(|host| host.trim_start_matches("www.").to_owned());
+    let (Some(a), Some(b)) = (host(a), host(b)) else { return false };
+    a == b || a.ends_with(&format!(".{b}")) || b.ends_with(&format!(".{a}"))
+}
+
+/// Whether an account is of a site Lente knows. Other subdomains, such as "studio.youtube.com", can
+/// have their own logo.
+fn is_known_site(url: &Url, known: &Url) -> bool {
+    let host = |url: &Url| {
+        let host = url.host_str().unwrap_or_default().to_owned();
+        ["www.", "web.", "m."]
+            .iter()
+            .find_map(|p| host.strip_prefix(p))
+            .map_or(host.clone(), Into::into)
+    };
+    host(url) == host(known)
+}
+
+fn view_mode(mobile: bool) -> ViewMode {
+    if mobile { ViewMode::Mobile } else { ViewMode::Desktop }
+}
+
+/// Up to two letters that identify an account: "Instagram tienda" is "IT".
+fn initials(name: &str) -> String {
+    name.split_whitespace()
+        .filter_map(|word| word.chars().next())
+        .take(2)
+        .collect::<String>()
+        .to_uppercase()
+}
+
+fn is_idle(hidden_since: Option<Instant>, now: Instant, minutes: u32) -> bool {
+    let limit = Duration::from_secs(u64::from(minutes) * 60);
+    minutes > 0 && hidden_since.is_some_and(|since| now.duration_since(since) >= limit)
+}
+
+/// Converts the free space of the window to physical pixels. Mobile pages are a centered column.
+fn page_area(x: f32, y: f32, width: f32, height: f32, scale: f32, mode: ViewMode) -> Area {
+    let page_width = match mode {
+        ViewMode::Desktop => width,
+        ViewMode::Mobile => width.min(MOBILE_WIDTH),
+    };
+    physical_area(x + (width - page_width) / 2.0, y, page_width, height, scale)
+}
+
+fn physical_area(x: f32, y: f32, width: f32, height: f32, scale: f32) -> Area {
+    let physical = |length: f32| (length * scale).round().max(0.0);
+    Area {
+        x: physical(x) as i32,
+        y: physical(y) as i32,
+        width: physical(width) as u32,
+        height: physical(height) as u32,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recognizes_the_sites_it_has_logos_for() {
+        let is_known = |a, b| is_known_site(&Url::parse(a).unwrap(), &Url::parse(b).unwrap());
+        assert!(is_known("https://instagram.com/tienda", "https://www.instagram.com/"));
+        assert!(is_known("https://m.facebook.com/", "https://www.facebook.com/"));
+        assert!(!is_known("https://studio.youtube.com/", "https://www.youtube.com/"));
+        assert!(!is_known("https://netflix.com/", "https://x.com/"));
+    }
+
+    #[test]
+    fn suspends_only_hidden_pages_after_the_limit() {
+        let start = Instant::now();
+        let after = |seconds| start + Duration::from_secs(seconds);
+        assert!(!is_idle(Some(start), after(299), 5));
+        assert!(is_idle(Some(start), after(300), 5));
+        assert!(!is_idle(None, after(9000), 5), "a visible page is never idle");
+        assert!(!is_idle(Some(start), after(9000), 0), "zero disables suspension");
+    }
+
+    #[test]
+    fn initials_come_from_the_first_two_words() {
+        assert_eq!(initials("Instagram tienda nueva"), "IT");
+        assert_eq!(initials("  ñandú "), "Ñ");
+        assert_eq!(initials(""), "");
+    }
+
+    #[test]
+    fn a_site_includes_its_subdomains_only() {
+        let same =
+            |a: &str, b: &str| is_same_site(&Url::parse(a).unwrap(), &Url::parse(b).unwrap());
+        assert!(same("https://instagram.com/", "https://www.instagram.com/direct/"));
+        assert!(same("https://telegram.org/", "https://web.telegram.org/k/"));
+        assert!(!same("https://x.com/", "https://netflix.com/"));
+        assert!(!same("https://mail.google.com/", "https://accounts.google.com/"));
+    }
+
+    #[test]
+    fn desktop_page_fills_the_space() {
+        let area = page_area(200.0, 48.0, 1000.0, 700.0, 1.5, ViewMode::Desktop);
+        assert_eq!(area, Area { x: 300, y: 72, width: 1500, height: 1050 });
+    }
+
+    #[test]
+    fn mobile_page_is_centered_and_never_wider_than_the_space() {
+        let area = page_area(200.0, 0.0, 1012.0, 700.0, 1.0, ViewMode::Mobile);
+        assert_eq!(area, Area { x: 500, y: 0, width: 412, height: 700 });
+        let narrow = page_area(200.0, 0.0, 300.0, 700.0, 1.0, ViewMode::Mobile);
+        assert_eq!((narrow.x, narrow.width), (200, 300));
+    }
+}

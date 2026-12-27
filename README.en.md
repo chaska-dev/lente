@@ -1,0 +1,82 @@
+<div align="center">
+
+<img src="assets/lente.svg" width="88" alt="">
+
+# Lente
+
+Several accounts of any website in one window, each with its own session.<br>Lightweight, written in Rust, for Windows.
+
+[Español](README.md) · **English** · [Português](README.pt.md)
+
+<a href="https://github.com/chaska-dev/lente/releases/latest/download/Lente-Setup.exe"><img src="docs/download.svg" alt="Download for Windows"></a>
+
+Free and open source · 64-bit Windows 10 and 11 · [All versions](https://github.com/chaska-dev/lente/releases/latest)
+
+<img src="docs/cuatro-paginas.png" width="860" alt="Four accounts at once in Lente">
+
+</div>
+
+## What it does
+
+- **Separate sessions.** Several accounts of the same site, without signing out of one to use another. You sign in once to each.
+- **Up to four at once.** Drag an account over the page and the others make room wherever you take it.
+- **Desktop or phone format** for each account, with no emulator.
+- **Lightweight.** The app uses about 13 MB of memory, plus what each page needs. Accounts you are not looking at are suspended after 5 minutes and stay signed in; you choose the time.
+- **A list your way.** Colored folders, separators, your own pictures, and the logo of the site in the corner you prefer.
+- **Light or dark theme**, or the one Windows uses.
+- **Updates itself** when you say so: it tells you at the top, and it takes two clicks.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/arrastrar.png" alt="Drag an account and the others make room for it"></td>
+<td width="50%"><img src="docs/agregar.png" alt="Add an account of any website"></td>
+</tr>
+<tr>
+<td align="center">Drag an account and the others make room for it</td>
+<td align="center">Add an account of any website</td>
+</tr>
+</table>
+
+<div align="center"><img src="docs/oscuro.png" width="720" alt="Dark theme"><br>Dark theme</div>
+
+*The accounts and pages in the screenshots are made up.*
+
+## Install
+
+1. Download [`Lente-Setup.exe`](https://github.com/chaska-dev/lente/releases/latest/download/Lente-Setup.exe) and open it. It does not ask for administrator rights.
+2. Choose the folder. The installer checks for WebView2, the Microsoft component that shows the pages, and installs it only if it is missing.
+
+Rather not install anything? [`lente.exe`](https://github.com/chaska-dev/lente/releases/latest/download/lente.exe) works on its own, from any folder.
+
+Lente is not digitally signed yet, so Windows may show "Windows protected your PC". To continue, choose **More info** and **Run anyway**. Each version publishes the SHA-256 of its files.
+
+An update replaces only the program: your accounts and sessions stay as they were, and nothing you already have is installed again.
+
+## Your data
+
+Everything stays on your computer, in `%LOCALAPPDATA%\Lente`. Lente does not see or store your passwords, and it has no server. To find new versions it asks GitHub when it opens and once a day; you can turn that off in the settings. Anyone who can open your Windows user can open your sessions, as in a browser. Cookies are stored encrypted with Windows data protection, tied to your user; that does not protect you from a virus running in your own session.
+
+SmartScreen, Microsoft's protection against dangerous sites, is on, and for that it may check the addresses you visit with Microsoft.
+
+It automates nothing: it is not a bot, and it does not hide your IP address.
+
+## Limits
+
+- Windows only, and for now the interface is only in Spanish.
+- Phone format shows the mobile website, not the app.
+- Going back to a suspended account reloads the page: unsent text is lost, and it gets no notifications in the meantime.
+- Some sites, such as Google, may refuse to sign you in inside another app.
+
+## Build
+
+You need [Rust](https://rustup.rs) 1.92 or later and the Visual Studio Build Tools with C++.
+
+```powershell
+cargo run --release
+```
+
+To change the code or publish a version, read [CONTRIBUTING.md](CONTRIBUTING.md) (in Spanish).
+
+## License
+
+[MIT](LICENSE). The interface uses [Slint](https://slint.dev) under its Royalty-free License 2.0, which asks for its attribution to be shown: it is in the settings, do not remove it. The names and logos of the sites belong to their owners; Lente is not affiliated with them.

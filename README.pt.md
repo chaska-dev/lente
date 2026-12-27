@@ -1,0 +1,82 @@
+<div align="center">
+
+<img src="assets/lente.svg" width="88" alt="">
+
+# Lente
+
+Várias contas de qualquer site em uma só janela, cada uma com sua própria sessão.<br>Leve, feito em Rust, para Windows.
+
+[Español](README.md) · [English](README.en.md) · **Português**
+
+<a href="https://github.com/chaska-dev/lente/releases/latest/download/Lente-Setup.exe"><img src="docs/baixar.svg" alt="Baixar para Windows"></a>
+
+Grátis e de código aberto · Windows 10 e 11 de 64 bits · [Todas as versões](https://github.com/chaska-dev/lente/releases/latest)
+
+<img src="docs/cuatro-paginas.png" width="860" alt="Quatro contas ao mesmo tempo no Lente">
+
+</div>
+
+## O que faz
+
+- **Sessões separadas.** Várias contas do mesmo site, sem sair de uma para entrar em outra. Você entra uma vez em cada uma.
+- **Até quatro ao mesmo tempo.** Arraste uma conta sobre a página e as outras abrem espaço onde você a levar.
+- **Formato PC ou celular** para cada conta, sem emulador.
+- **Leve.** O app usa cerca de 13 MB de memória, mais o que cada página precisar. As contas que você não está vendo são suspensas após 5 minutos e mantêm a sessão; você escolhe o tempo.
+- **Lista do seu jeito.** Pastas coloridas, separadores, foto própria e o logo do site no canto que preferir.
+- **Tema claro ou escuro**, ou o mesmo do Windows.
+- **Atualiza sozinho** quando você pede: avisa no topo e são dois cliques.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/arrastrar.png" alt="Arraste uma conta e as outras abrem espaço"></td>
+<td width="50%"><img src="docs/agregar.png" alt="Adicione uma conta de qualquer site"></td>
+</tr>
+<tr>
+<td align="center">Arraste uma conta e as outras abrem espaço</td>
+<td align="center">Adicione uma conta de qualquer site</td>
+</tr>
+</table>
+
+<div align="center"><img src="docs/oscuro.png" width="720" alt="Tema escuro"><br>Tema escuro</div>
+
+*As contas e páginas das capturas são inventadas.*
+
+## Instalar
+
+1. Baixe o [`Lente-Setup.exe`](https://github.com/chaska-dev/lente/releases/latest/download/Lente-Setup.exe) e abra. Não pede permissões de administrador.
+2. Escolha a pasta. O instalador verifica se falta o WebView2, o componente da Microsoft que mostra as páginas, e só nesse caso o instala.
+
+Prefere não instalar? O [`lente.exe`](https://github.com/chaska-dev/lente/releases/latest/download/lente.exe) funciona sozinho, de qualquer pasta.
+
+O Lente ainda não tem assinatura digital, então o Windows pode mostrar "O Windows protegeu o computador". Para continuar, escolha **Mais informações** e **Executar assim mesmo**. Cada versão publica o SHA-256 dos seus arquivos.
+
+Ao atualizar, só o programa é trocado: suas contas e sessões ficam como estavam e nada que você já tenha é instalado de novo.
+
+## Seus dados
+
+Tudo fica no seu computador, em `%LOCALAPPDATA%\Lente`. O Lente não vê nem guarda suas senhas e não tem servidor. Para saber se há uma versão nova, consulta o GitHub ao abrir e uma vez por dia; isso pode ser desligado nos ajustes. Quem puder abrir seu usuário do Windows pode abrir suas sessões, como em um navegador. Os cookies são guardados cifrados com a proteção de dados do Windows, ligada ao seu usuário; isso não protege contra um vírus executado na sua própria sessão.
+
+O SmartScreen, a proteção da Microsoft contra sites perigosos, está ativo e para isso pode consultar a Microsoft sobre os endereços que você visita.
+
+Não automatiza nada: não é um bot nem oculta seu IP.
+
+## Limites
+
+- Só Windows e, por enquanto, a interface está só em espanhol.
+- O formato celular mostra o site móvel, não o app.
+- Ao voltar a uma conta suspensa a página recarrega: o texto não enviado se perde e, enquanto isso, ela não recebe avisos.
+- Alguns sites, como o Google, podem recusar o login dentro de outro app.
+
+## Compilar
+
+Você precisa do [Rust](https://rustup.rs) 1.92 ou posterior e das Build Tools do Visual Studio com C++.
+
+```powershell
+cargo run --release
+```
+
+Para mudar o código ou publicar uma versão, leia o [CONTRIBUTING.md](CONTRIBUTING.md) (em espanhol).
+
+## Licença
+
+[MIT](LICENSE). A interface usa o [Slint](https://slint.dev) sob a licença Royalty-free 2.0, que pede que sua atribuição seja mostrada: está nos ajustes, não a remova. Os nomes e logos dos sites pertencem aos seus donos; o Lente não é associado a eles.

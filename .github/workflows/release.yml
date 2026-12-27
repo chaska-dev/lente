@@ -1,0 +1,63 @@
+name: Release
+
+# A tag such as v1.2.3 publishes that version. Started by hand, it only builds and tests.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the version
+        id: version
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "The tag is $env:GITHUB_REF_NAME, but Cargo.toml has $version"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - run: cargo test --locked
+      - run: cargo build --locked --release
+      - name: Build the installer
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=${{ steps.version.outputs.version }}" installer\lente.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lente-${{ steps.version.outputs.version }}
+          path: |
+            target/release/lente.exe
+            target/installer/Lente-Setup.exe
+          if-no-files-found: error
+      - name: Test the installer
+        # A trial repeats it, to notice what fails only sometimes.
+        run: |
+          foreach ($i in 1..${{ github.ref_type == 'tag' && 1 || 3 }}) { installer\test.ps1 -Version ${{ steps.version.outputs.version }} }
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      # The release stays a draft until its files are there, so no one sees it incomplete.
+      - run: gh release create "$GITHUB_REF_NAME" release/lente.exe installer/Lente-Setup.exe --verify-tag --title "Lente $GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

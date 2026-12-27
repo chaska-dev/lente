@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Marca suave combinable</title>
+
+<style>
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+:root{--ink:#1d1d1f;--dim:#5f6068;--bg:#fbfbfd;--card:#fff;--line:#0000001a;--fill:#0000000d;--mix:#fff;--amt:26%;--glass:#ffffffa6;color-scheme:light}
+:root.dark{--ink:#f5f5f7;--dim:#a9aab2;--bg:#101013;--card:#1c1c20;--line:#ffffff24;--fill:#ffffff17;--mix:#17171b;--amt:24%;--glass:#ffffff24;color-scheme:dark}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI Variable Text","Segoe UI",-apple-system,system-ui,sans-serif;overflow-x:clip}
+button,input{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer;padding:0}
+:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+svg{display:block}
+main{max-width:1180px;margin:auto;padding:32px max(4vw,16px) 64px}
+h1,h2{font-family:"Segoe UI Variable Display","Segoe UI",-apple-system,system-ui,sans-serif;letter-spacing:-.02em;line-height:1.1;margin:0;font-weight:600}
+header{display:flex;align-items:center;gap:18px;margin-bottom:26px}
+header>svg{width:76px;height:76px;flex:none}
+h1 input{width:100%;border:0;background:none;padding:0;font:inherit;letter-spacing:inherit;font-size:48px;outline-offset:6px;border-radius:6px}
+header p{margin:0;color:var(--dim)}
+header>div{flex:1}
+h2{font-size:20px;margin-bottom:14px}
+
+/* Ventana */
+.stage{border-radius:28px;padding:clamp(14px,4vw,48px);background:var(--desk)}
+.win{height:540px;border-radius:14px;overflow:hidden;background:var(--tint);box-shadow:0 1px 0 #ffffff40 inset,0 24px 60px #0000002e,0 0 0 1px var(--line);display:flex;flex-direction:column;font-size:14px}
+.caps{display:flex;align-items:center;justify-content:flex-end;gap:20px;height:34px;padding-right:16px;flex:none}
+.caps svg{width:10px;height:10px;opacity:.65}
+.app{flex:1;display:flex;gap:8px;padding:0 8px 8px;min-height:0}
+.acc{display:flex;align-items:center;gap:10px;border-radius:10px;padding:8px;text-align:left}
+.acc:hover{background:var(--fill)}
+.acc[aria-pressed=true]{background:var(--glass);box-shadow:0 1px 3px #0000001a}
+.acc b{display:block;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acc small{font-size:13px;color:color-mix(in srgb,var(--ink) 78%,transparent)}
+.av{width:32px;height:32px;border-radius:50%;flex:none;display:grid;place-items:center;font-weight:600;color:#1d1d1f}
+.off .av{filter:saturate(.25);opacity:.65}
+.web{flex:1;background:var(--card);border-radius:10px;overflow:hidden;box-shadow:0 1px 6px #0000001f;display:flex;flex-direction:column}
+.stagein{flex:1;overflow:hidden;display:flex;justify-content:center}
+.site{width:100%;padding:24px}
+.phone .site{width:290px;padding:18px}
+.who{display:flex;gap:14px;align-items:center;margin-bottom:20px}
+.who .av{width:56px;height:56px;font-size:20px}
+.who small{display:block;color:var(--dim);font-size:13px}
+.pics{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.pics i{aspect-ratio:1;border-radius:6px}
+.rest{align-self:center;text-align:center;color:var(--dim);padding:20px}
+.rest svg{width:60px;height:60px;margin:0 auto 14px}
+.pill{min-height:34px;padding:0 14px;border-radius:9px;background:var(--glass);font-weight:600;color:var(--ink)}
+.seg{display:flex;padding:3px;border-radius:10px;background:var(--fill)}
+.seg button{min-height:30px;padding:0 13px;border-radius:7px;font-weight:600}
+.seg button[aria-pressed=true]{background:var(--glass);box-shadow:0 1px 3px #00000024}
+.list{display:flex;flex-direction:column;gap:3px}
+.sp{flex:1}
+/* Lateral */
+.lado{width:206px;flex:none;display:flex;flex-direction:column;gap:12px;padding:2px 2px 4px}
+.lado .acc{width:100%}
+/* Arriba */
+.arriba{flex-direction:column}
+.top{display:flex;align-items:center;gap:10px;flex:none;margin-top:-28px;padding:0 128px 0 4px;min-height:44px}
+.top .list{flex-direction:row;overflow:hidden}
+.top .acc{padding:5px 12px 5px 5px;border-radius:99px}
+.top .acc small{display:none}.top .av{width:28px;height:28px}
+/* Flotante */
+.riel{width:52px;flex:none;display:flex;flex-direction:column;align-items:center;gap:8px}
+.riel .acc{padding:7px}.riel .acc span{display:none}
+.flot{position:relative}
+.dock{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);display:flex;gap:8px;align-items:center;padding:6px;border-radius:16px;background:var(--card);box-shadow:0 8px 28px #00000038,0 0 0 1px var(--line);white-space:nowrap}
+.dock .pill{background:var(--fill)}
+
+.hint{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:14px 0 40px;color:var(--dim);font-size:14px}
+.btn{min-height:44px;padding:0 20px;border-radius:99px;background:var(--fill);color:var(--ink);font-weight:600}
+.btn.main{background:var(--ink);color:var(--bg)}
+section{margin-bottom:38px}
+.opts{display:grid;gap:12px;grid-template-columns:repeat(var(--n),minmax(0,1fr))}
+.opt{display:flex;flex-direction:column;gap:9px;font-size:14px;font-weight:600;text-align:center;border-radius:18px}
+.opt .face{height:96px;border-radius:18px;display:grid;place-items:center;box-shadow:0 0 0 1px var(--line) inset;overflow:hidden}
+.opt[aria-pressed=true] .face{outline:2.5px solid var(--ink);outline-offset:3px}
+.opt .face>svg{width:58px;height:58px}
+.stops{display:flex;gap:12px;align-items:center;margin-top:18px;flex-wrap:wrap;font-size:14px}
+.stops input{width:44px;height:44px;border:0;padding:0;background:none;border-radius:50%;cursor:pointer}
+.stops input::-webkit-color-swatch-wrapper{padding:0}.stops input::-webkit-color-swatch{border:1px solid var(--line);border-radius:50%}
+.names{display:flex;gap:10px;flex-wrap:wrap}
+.names .btn{font-size:17px}.names .btn[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.names small{font-weight:400;opacity:.8;margin-left:6px;font-size:14px}
+.end{display:flex;gap:18px;align-items:flex-end;flex-wrap:wrap}
+@media(max-width:720px){
+ .opts{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .lado{width:50px}.lado .acc span,.lado .pill,.top .acc span{display:none}
+ .top{padding-right:0;margin-top:0;flex-wrap:wrap}.top .acc{padding:5px}
+ .win{height:500px}.stage{border-radius:20px}
+}
+</style>
+</head>
+<body>
+<main>
+<header><svg id="logo" viewBox="0 0 64 64" aria-hidden="true"></svg><div><h1><input id="name" aria-label="Nombre de la app" maxlength="16" spellcheck="false"></h1><p>Todas tus cuentas en una ventana ligera.</p></div></header>
+<div class="stage"><div class="win" id="win"></div></div>
+<div class="hint"><span>Ventana de muestra con cuentas inventadas. Cambia de cuenta, pasa a Celular o suspende.</span><button class="btn" id="mode"></button></div>
+<section><h2>Degradado</h2><div class="opts" id="grads" style="--n:6"></div>
+<div class="stops"><span>Ajustar sus tres colores</span><input type="color" id="s0" aria-label="Color 1"><input type="color" id="s1" aria-label="Color 2"><input type="color" id="s2" aria-label="Color 3"></div></section>
+<section><h2>Ventana</h2><div class="opts" id="lays" style="--n:3"></div></section>
+<section><h2>Logo</h2><div class="opts" id="logos" style="--n:5"></div></section>
+<section><h2>Nombre</h2><div class="names" id="names"></div></section>
+<div class="end"><button class="btn main" id="copy">Copiar mi elección</button><span id="sum" aria-live="polite"></span></div>
+</main>
+<script>{
+const $=i=>document.getElementById(i)
+const grads={Amanecer:['#8ec5ff','#c9b6ff','#ffc4b0'],Laguna:['#7fe3d4','#74c3ff','#8fa8ff'],Durazno:['#ffd59a','#ffab9c','#f79ac0'],Niebla:['#cfd9e6','#aebfd3','#d9cfe0'],Pradera:['#d5ec96','#86dcae','#79cfe0'],Grafito:['#a3a7b0','#5d626d','#2c2f36']}
+const w=(d,o=1)=>`<path fill="#fff" fill-opacity="${o}" d="${d}"/>`
+const box=(x,y,s,r,o)=>`<rect x="${x}" y="${y}" width="${s}" height="${s}" rx="${r}" fill="#fff" fill-opacity="${o}"/>`
+const ring=(r,o)=>`<circle cx="32" cy="32" r="${r}" fill="none" stroke="#fff" stroke-width="5" stroke-opacity="${o}"/>`
+const logos={
+Capas:box(24,13,27,8,.45)+box(13,24,27,8,.95),
+Mosaico:box(14,14,16.5,5.5,1)+box(33.5,14,16.5,5.5,.5)+box(14,33.5,16.5,5.5,.5)+box(33.5,33.5,16.5,5.5,.5),
+Lente:'<circle cx="25" cy="32" r="14" fill="#fff" fill-opacity=".6"/><circle cx="39" cy="32" r="14" fill="#fff" fill-opacity=".6"/>',
+Eco:ring(18.5,.45)+ring(10,.95)+'<circle cx="32" cy="32" r="3" fill="#fff"/>',
+Vela:w('M34 13C47 22 51 34 50 47H34z',.95)+w('M30 21C21 28 15 38 14 47H30z',.55)}
+const names={Velo:'capas transparentes',Brisa:'liviana',Halo:'luz suave',Lumen:'luz',Varia:'varias a la vez'}
+const lays={Lateral:'lado',Arriba:'arriba',Flotante:'flot'}
+const accounts=[['Personal',['#ffc7b8','#ff9d9d']],['Tienda',['#ffe2a3','#ffc27a']],['Fotografía',['#b5ecd9','#7fd0c8']],['WhatsApp trabajo',['#c3d4ff','#9fb4f5']]]
+let st={g:'Amanecer',l:'Lateral',o:'Capas',n:'Velo',dark:false,s:null}
+const key='marca-2'
+try{const v=JSON.parse(localStorage.getItem(key));if(v&&grads[v.g]&&lays[v.l]&&logos[v.o])st={...st,...v}}catch{}
+for(const p of new URLSearchParams(location.hash.slice(1)))if(p[0]==='dark')st.dark=true;else if({g:grads,l:lays,o:logos}[p[0]]?.[p[1]]){st[p[0]]=p[1];if(p[0]==='g')st.s=null}
+let open=0,off=[false,false,true,true],phone=[false,true,false,false]
+const stops=()=>st.s||grads[st.g]
+const lin=(s,a=135)=>`linear-gradient(${a}deg,${s.join(',')})`
+const soft=(s,amt)=>s.map(c=>`color-mix(in srgb,${c} ${amt},var(--mix))`)
+let uid=0
+const logo=(o,s)=>{const id='g'+uid++;return `<defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1">${s.map((c,i)=>`<stop offset="${i/2}" style="stop-color:oklch(from ${c} calc(l - .09) calc(c * 1.3) h)"/>`).join('')}</linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#${id})"/>${logos[o]}`}
+const svg=(o,s=stops())=>`<svg viewBox="0 0 64 64" aria-hidden="true">${logo(o,s)}</svg>`
+
+const av=i=>`<span class="av" style="display:grid;background:${lin(accounts[i][1])}">${accounts[i][0][0]}</span>`
+const list=()=>`<div class="list">${accounts.map(([n],i)=>`<button class="acc ${off[i]?'off':''}" data-a="${i}" aria-pressed="${i===open}" aria-label="${n}${off[i]?', suspendida':''}" title="${n}">${av(i)}<span><b>${n}</b><small>${off[i]?'Suspendida':phone[i]?'Celular':'PC'}</small></span></button>`).join('')}</div>`
+const seg=()=>`<div class="seg"><button data-d="pc" aria-pressed="${!phone[open]}">PC</button><button data-d="cel" aria-pressed="${phone[open]}">Celular</button></div>`
+const sus=()=>`<button class="pill" data-d="sus">Suspender</button>`
+const tiles=()=>[20,75,130,200,250,300].map((a,i)=>`<i style="background:${lin([accounts[open][1][i%2],i%3?'#e9edf3':'#cfd8e6',accounts[open][1][(i+1)%2]],a)}"></i>`).join('')
+function web(){return `<div class="stagein ${phone[open]?'phone':''}">${off[open]?`<div class="rest">${svg(st.o)}<p>${accounts[open][0]} está en pausa.<br>Tu sesión sigue guardada.</p><button class="btn main" data-d="on">Continuar</button></div>`:`<div class="site"><div class="who">${av(open)}<div><b>${accounts[open][0]}</b><small>Página web de muestra</small></div></div><div class="pics">${tiles()}</div></div>`}</div>`}
+function win(){
+ const L=lays[st.l],caps='<div class="caps" aria-hidden="true">'+['M0 5h10','M.5.5h9v9h-9z','M0 0 10 10M10 0 0 10'].map(d=>`<svg viewBox="0 0 10 10"><path d="${d}" fill="none" stroke="currentColor"/></svg>`).join('')+'</div>'
+ $('win').innerHTML=caps+(L==='lado'?`<div class="app"><div class="lado">${list()}<div class="sp"></div>${seg()}${sus()}<button class="pill">Agregar cuenta</button></div><div class="web">${web()}</div></div>`
+ :L==='arriba'?`<div class="app arriba"><div class="top">${list()}<div class="sp"></div>${seg()}${sus()}</div><div class="web">${web()}</div></div>`
+ :`<div class="app"><div class="riel">${list()}</div><div class="web flot">${web()}<div class="dock">${seg()}${sus()}</div></div></div>`)}
+const mini=l=>{const a='var(--card)',b='var(--glass)',r=(x,y,w,h,q,f)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${q}" fill="${f}"/>`
+ return `<svg viewBox="0 0 120 76" style="width:120px;height:76px">${l==='Lateral'?[14,26,38,50].map(y=>r(8,y,24,8,3,b)).join('')+r(38,10,74,58,5,a):l==='Arriba'?[8,30,52,74].map(x=>r(x,8,18,9,4.5,b)).join('')+r(8,23,104,45,5,a):[12,26,40,54].map(y=>`<circle cx="14" cy="${y+4}" r="5" fill="${b}"/>`).join('')+r(26,8,86,60,5,a)+r(50,54,38,9,4,'color-mix(in srgb,var(--ink) 35%,transparent)')}</svg>`}
+const opts=(id,map,k,face)=>$(id).innerHTML=Object.keys(map).map(n=>`<button class="opt" data-k="${k}" data-v="${n}" aria-pressed="${st[k]===n}">${face(n)}${n}</button>`).join('')
+const sum=()=>`Nombre ${st.n||'sin nombre'}, degradado ${st.g}${st.s?' ajustado':''} (${stops().join(' ')}), ventana ${st.l}, logo ${st.o}, modo ${st.dark?'oscuro':'claro'}`
+function paint(){
+ const root=document.documentElement;root.classList.toggle('dark',st.dark)
+ root.style.setProperty('--tint',lin(soft(stops(),st.dark?'30%':'48%'),150));root.style.setProperty('--desk',lin(soft(stops(),st.dark?'14%':'22%'),120))
+ $('logo').innerHTML=logo(st.o,stops());if($('name').value!==st.n)$('name').value=st.n
+ $('mode').textContent=st.dark?'Ver en claro':'Ver en oscuro'
+ opts('grads',grads,'g',n=>`<span class="face" style="background:${lin(n===st.g?stops():grads[n])}"></span>`)
+ opts('lays',lays,'l',n=>`<span class="face" style="background:var(--tint)">${mini(n)}</span>`)
+ opts('logos',logos,'o',n=>`<span class="face">${svg(n)}</span>`)
+ $('names').innerHTML=Object.entries(names).map(([n,d])=>`<button class="btn" data-k="n" data-v="${n}" aria-pressed="${st.n===n}">${n}<small>${d}</small></button>`).join('')
+ stops().forEach((c,i)=>$('s'+i).value=c);$('sum').textContent=sum();win()
+ try{localStorage.setItem(key,JSON.stringify(st))}catch{}}
+document.addEventListener('click',e=>{const x=e.target.closest('[data-k]');if(!x)return
+ st[x.dataset.k]=x.dataset.v;if(x.dataset.k==='g')st.s=null;paint();document.querySelector(`[data-k=${x.dataset.k}][data-v="${x.dataset.v}"]`).focus()})
+$('win').addEventListener('click',e=>{const x=e.target.closest('[data-a],[data-d]');if(!x)return
+ const {a,d}=x.dataset
+ if(a){open=+a;off[open]=false}else if(d==='sus')off[open]=true;else if(d==='on')off[open]=false;else phone[open]=d==='cel'
+ win();($('win').querySelector(a?`[data-a="${a}"]`:`[data-d="${d}"]`)||$('win').querySelector(`[data-a="${open}"]`)).focus()})
+for(const i of [0,1,2])$('s'+i).addEventListener('input',e=>{st.s=[...stops()];st.s[i]=e.target.value;paint()})
+$('name').addEventListener('input',e=>{st.n=e.target.value;paint()})
+$('mode').addEventListener('click',()=>{st.dark=!st.dark;paint()})
+$('copy').addEventListener('click',async()=>{let t='Copiado';try{await navigator.clipboard.writeText(sum())}catch{getSelection().selectAllChildren($('sum'));t='Pulsa Ctrl+C'}
+ $('copy').textContent=t;setTimeout(()=>$('copy').textContent='Copiar mi elección',2500)})
+paint()
+}</script>
+</body>
+</html>

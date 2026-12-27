@@ -1,0 +1,2290 @@
+import { AboutSlint, Palette, ScrollView } from "std-widgets.slint";
+
+export enum Panel { page, account, group, settings }
+export enum ThemeChoice { system, light, dark }
+export enum LogoPlace { top-left, top-right, bottom-left, bottom-right, hidden }
+export enum LogoKind { site, own, none }
+export enum DropPlace { nowhere, before, into, after }
+export enum UpdateState { idle, checking, current, available, downloading, ready, failed }
+export enum PageDivision { one, columns, rows, two-top, two-bottom, two-left, two-right, grid }
+export enum RowKind { account, member, separator, folder }
+
+// What a closed folder shows of each account inside.
+export struct Mini { id: int, photo: image, has-photo: bool }
+
+// One line of the account list. Which fields matter depends on the kind.
+export struct ListRow {
+    kind: RowKind,
+    id: int,
+    name: string,
+    initials: string,
+    loaded: bool,
+    on-screen: bool,
+    photo: image,
+    has-photo: bool,
+    logo: image,
+    has-logo: bool,
+    // The last account of a folder, or a folder with nothing below it.
+    last: bool,
+    open: bool,
+    // A closed folder with the account on screen.
+    holds-selected: bool,
+    // The color of its folder, from Brand.folders.
+    color: int,
+    minis: [Mini],
+}
+
+// A place for a page. Its position is inside the content area.
+export struct PaneView {
+    // Without an id, the user has not chosen an account yet.
+    item: ListRow,
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    active: bool,
+    dragged: bool,
+}
+
+// The space between pages, which can be moved.
+export struct DividerView { vertical: bool, x: length, y: length, width: length, height: length }
+
+export struct GroupItem { id: int, name: string }
+
+export struct GroupForm {
+    // Zero for a group that does not exist yet.
+    id: int,
+    name: string,
+    folder: bool,
+    // From Brand.folders.
+    color: int,
+}
+
+export struct GroupMember { account: ListRow, inside: bool }
+
+export struct AccountForm {
+    // Zero for an account that does not exist yet.
+    id: int,
+    name: string,
+    url: string,
+    mobile: bool,
+    keep-active: bool,
+    // The id that gives the picture its color.
+    tone: int,
+    photo: image,
+    has-photo: bool,
+    // Zero outside folders.
+    group: int,
+    logo: LogoKind,
+    site-logo: image,
+    has-site-logo: bool,
+    own-logo: image,
+    has-own-logo: bool,
+}
+
+struct SuspendOption { name: string, minutes: int }
+struct DivisionOption { name: string, division: PageDivision }
+struct ThemeOption { name: string, theme: ThemeChoice }
+
+export struct Site {
+    name: string,
+    url: string,
+    logo: image,
+    // How the menu calls it, if not by its name.
+    label: string,
+}
+
+// Sites offered when adding an account. Their logos come from
+// https://github.com/gilbarbara/logos (CC0), except the
+// Outlook one, from https://github.com/pheralb/svgl (MIT), and the background of the Instagram one.
+export global Sites {
+    out property <[Site]> all: [
+        { name: "Instagram", url: "https://www.instagram.com/", logo: @image-url("../assets/sites/instagram.svg") },
+        { name: "WhatsApp", url: "https://web.whatsapp.com/", logo: @image-url("../assets/sites/whatsapp.svg") },
+        { name: "Facebook", url: "https://www.facebook.com/", logo: @image-url("../assets/sites/facebook.svg") },
+        { name: "TikTok", url: "https://www.tiktok.com/", logo: @image-url("../assets/sites/tiktok.svg") },
+        { name: "X", url: "https://x.com/", logo: @image-url("../assets/sites/x.svg") },
+        { name: "Telegram", url: "https://web.telegram.org/", logo: @image-url("../assets/sites/telegram.svg") },
+        { name: "YouTube", url: "https://www.youtube.com/", logo: @image-url("../assets/sites/youtube.svg") },
+        { name: "Discord", url: "https://discord.com/login", logo: @image-url("../assets/sites/discord.svg") },
+        { name: "LinkedIn", url: "https://www.linkedin.com/", logo: @image-url("../assets/sites/linkedin.svg") },
+        { name: "Gmail", url: "https://mail.google.com/", logo: @image-url("../assets/sites/gmail.svg") },
+        {
+            name: "Outlook",
+            // Without this it opens an ad for Outlook instead of the sign-in page.
+            url: "https://outlook.live.com/mail/0/?nlp=1",
+            logo: @image-url("../assets/sites/outlook.svg"),
+            label: "Outlook / Hotmail",
+        },
+    ];
+}
+
+export global Logic {
+    pure callback initials(name: string) -> string;
+}
+
+global Brand {
+    in-out property <bool> dark;
+    out property <color> ink: dark ? #f1f4f1 : #1d1d1f;
+    out property <color> dim: dark ? #a8b2ab : #55565e;
+    out property <color> card: dark ? #1a1d1b : #ffffff;
+    out property <color> fill: dark ? #ffffff17 : #0000000d;
+    out property <color> fill-hover: dark ? #ffffff2b : #0000001a;
+    out property <color> glass: dark ? #ffffff24 : #ffffffa6;
+    out property <color> line: dark ? #ffffff2e : #0000001f;
+    out property <color> error: dark ? #ffaba3 : #b3261e;
+    out property <color> link: dark ? #86dcae : #0a6b4f;
+    out property <color> chosen: dark ? #86dcae29 : #49c48a2b;
+    out property <[color]> folders: [#49c48a, #4db6d6, #6d8df5, #b07be8, #ee7ba4, #f2a04e];
+    out property <color> selection: dark ? #2d5f49 : #bfe8d6;
+    out property <brush> window: dark
+        ? @linear-gradient(180deg, #2a3119 0%, #1b3226 50%, #182c33 100%)
+        : @linear-gradient(180deg, #ebf6cd 0%, #c5eed8 50%, #bfe8f0 100%);
+    // Text on the light pairs below, in both themes.
+    out property <color> on-pair: #1d1d1f;
+    // Pairs that tell the accounts apart.
+    out property <[color]> light: [#ffc7b8, #ffe2a3, #b5ecd9, #c3d4ff, #ecc9f5, #dfe3ea];
+    out property <[color]> deep: [#ff9d9d, #ffc27a, #7fd0c8, #9fb4f5, #d3a0e6, #b9c1ce];
+}
+
+// The row being dragged and where it would land.
+export global Drag {
+    in-out property <bool> active;
+    in-out property <ListRow> item;
+    // The pointer, in the window.
+    in-out property <length> x;
+    in-out property <length> y;
+    // Zero is the end of the list.
+    in-out property <int> target;
+    in-out property <DropPlace> place;
+    // The bar of a page was dragged, not a row of the list.
+    in-out property <bool> from-page;
+    // The width of the list. What is dropped to its right goes to the pages.
+    out property <length> list-width: 84px;
+    out property <bool> over-pages: from-page || x >= list-width;
+    callback dropped(id: int, target: int, place: DropPlace);
+    // Drags also tell where they are and, whatever happened, that they ended.
+    callback moved();
+    callback ended(accepted: bool);
+}
+
+// Icons from the font that every Windows 10 and 11 includes.
+global Icons {
+    out property <string> font: "Segoe MDL2 Assets";
+    out property <string> add: "\u{e710}";
+    out property <string> add-page: "\u{f7ed}";
+    out property <string> settings: "\u{e713}";
+    out property <string> back: "\u{e72b}";
+    out property <string> reload: "\u{e72c}";
+    out property <string> edit: "\u{e70f}";
+    out property <string> check: "\u{e73e}";
+    out property <string> desktop: "\u{e7f4}";
+    out property <string> phone: "\u{e8ea}";
+    out property <string> suspend: "\u{e708}";
+    out property <string> globe: "\u{e774}";
+    out property <string> minimize: "\u{e921}";
+    out property <string> maximize: "\u{e922}";
+    out property <string> restore: "\u{e923}";
+    out property <string> close: "\u{e8bb}";
+}
+
+// The same drawing as assets/lente.svg. As a picture it loses its smooth edges when it is small.
+component BrandLogo inherits Rectangle {
+    in property <length> size;
+
+    width: size;
+    height: size;
+    border-radius: size * 0.234;
+    background: @linear-gradient(135deg, #b5d15c 0%, #49c48a 50%, #33b6cc 100%);
+    Rectangle {
+        x: size * 0.375;
+        y: size * 0.203;
+        width: size * 0.422;
+        height: size * 0.422;
+        border-radius: size * 0.125;
+        background: #ffffff73;
+    }
+    Rectangle {
+        x: size * 0.203;
+        y: size * 0.375;
+        width: size * 0.422;
+        height: size * 0.422;
+        border-radius: size * 0.125;
+        background: #fffffff2;
+    }
+}
+
+component Pressable inherits Rectangle {
+    in property <string> label;
+    out property <bool> hovered: touch.has-hover;
+    // Rows of the list can be dragged; other buttons only take clicks.
+    in property <bool> draggable;
+    in property <ListRow> drag-item;
+    in property <bool> is-page;
+    private property <bool> dragged;
+    callback clicked();
+
+    border-radius: 9px;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: scope;
+
+    scope := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+        touch := TouchArea {
+            mouse-cursor: root.dragged && Drag.active ? grabbing : default;
+            clicked => { if (!root.dragged) { root.clicked(); } }
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) {
+                    root.dragged = false;
+                } else if (event.kind != PointerEventKind.move && root.dragged && Drag.active) {
+                    Drag.active = false;
+                    if (event.kind == PointerEventKind.up && !Drag.over-pages && Drag.place != DropPlace.nowhere) {
+                        Drag.dropped(Drag.item.id, Drag.target, Drag.place);
+                    }
+                    Drag.ended(event.kind == PointerEventKind.up);
+                }
+            }
+            moved => {
+                if (root.draggable && self.pressed && !root.dragged
+                    && (Math.abs(self.mouse-x - self.pressed-x) > 5px || Math.abs(self.mouse-y - self.pressed-y) > 5px)) {
+                    root.dragged = true;
+                    Drag.item = root.drag-item;
+                    Drag.from-page = root.is-page;
+                    Drag.place = DropPlace.nowhere;
+                    Drag.active = true;
+                }
+                if (root.dragged && Drag.active) {
+                    Drag.x = self.absolute-position.x + self.mouse-x;
+                    Drag.y = self.absolute-position.y + self.mouse-y;
+                    Drag.moved();
+                }
+            }
+        }
+    }
+
+    @children
+
+    if scope.has-focus: Rectangle {
+        border-width: 2px;
+        border-color: Brand.ink;
+        border-radius: root.border-radius;
+    }
+}
+
+component Pill inherits Pressable {
+    in property <string> text <=> root.label;
+    in property <bool> primary;
+
+    height: 34px;
+    min-width: content.preferred-width;
+    background: primary ? Brand.ink : self.hovered ? Brand.fill-hover : Brand.fill;
+
+    content := HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text {
+            text: root.label;
+            font-weight: 600;
+            color: root.primary ? Brand.card : Brand.ink;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component IconButton inherits Pressable {
+    in property <string> icon;
+    in property <bool> primary;
+    in property <bool> small;
+
+    width: small ? 26px : 34px;
+    height: self.width;
+    background: primary ? Brand.ink : self.hovered ? Brand.fill : transparent;
+
+    Text {
+        text: root.icon;
+        font-family: Icons.font;
+        font-size: small ? 9px : 15px;
+        color: root.primary ? Brand.card : Brand.ink;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component LogoBadge inherits Rectangle {
+    in property <length> size;
+    in property <image> source;
+    in property <bool> active: true;
+
+    width: size;
+    height: size;
+    border-radius: size * 0.33;
+    // Logos are drawn for a light background.
+    background: white;
+    Image {
+        source: root.source;
+        width: size * 0.78;
+        height: size * 0.78;
+        image-fit: contain;
+        image-rendering: smooth;
+        opacity: active ? 1 : 0.55;
+    }
+}
+
+// The photo of an account or, without one, its initials on a color of its own.
+component Avatar inherits Rectangle {
+    in property <length> size;
+    in property <int> id;
+    in property <string> initials;
+    in property <image> photo;
+    in property <bool> has-photo;
+    in property <bool> active: true;
+    in property <image> logo;
+    in property <bool> has-logo;
+    in property <LogoPlace> logo-place: LogoPlace.bottom-right;
+    // Zero is an account that does not exist yet.
+    private property <int> tone: Math.mod(Math.max(id - 1, 0), Brand.light.length);
+
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: has-photo ? transparent
+        : active ? @linear-gradient(135deg, Brand.light[tone] 0%, Brand.deep[tone] 100%)
+        : Brand.glass;
+
+    // The photo is already round: the software renderer cannot clip to a circle.
+    if has-photo: Image {
+        source: photo;
+        width: 100%;
+        height: 100%;
+        image-rendering: smooth;
+        opacity: active ? 1 : 0.45;
+    }
+    if !has-photo: Text {
+        text: initials;
+        font-size: size * 0.36;
+        font-weight: 600;
+        color: active ? Brand.on-pair : Brand.dim;
+    }
+    if has-logo && logo-place != LogoPlace.hidden: LogoBadge {
+        size: max(16px, root.size * 0.42);
+        x: logo-place == LogoPlace.top-left || logo-place == LogoPlace.bottom-left
+            ? -self.size * 0.2 : parent.width - self.size * 0.8;
+        y: logo-place == LogoPlace.top-left || logo-place == LogoPlace.top-right
+            ? -self.size * 0.2 : parent.height - self.size * 0.8;
+        source: root.logo;
+        active: root.active;
+    }
+}
+
+// The name under a picture of the list. Two lines: accounts of one site often share a word.
+component RowName inherits Text {
+    font-size: 11px;
+    color: Brand.ink;
+    horizontal-alignment: center;
+    wrap: word-wrap;
+    overflow: elide;
+    max-height: 30px;
+}
+
+// Shows that the dragged account would go into this row.
+component IntoMark inherits Rectangle {
+    border-radius: 14px;
+    border-width: 2px;
+    border-color: Brand.link;
+    background: Brand.link.transparentize(0.75);
+}
+
+component AccountButton inherits Pressable {
+    in property <ListRow> item;
+    in property <bool> selected;
+    in property <LogoPlace> logo-place;
+
+    border-radius: 12px;
+    label: item.name + (item.loaded ? ", activa" : ", suspendida");
+    background: selected ? Brand.glass : self.hovered || item.on-screen ? Brand.fill : transparent;
+    draggable: true;
+    drag-item: item;
+
+    VerticalLayout {
+        padding: 6px;
+        padding-left: 3px;
+        padding-right: 3px;
+        spacing: 4px;
+        HorizontalLayout {
+            alignment: center;
+            Avatar {
+                size: 42px;
+                id: item.id;
+                initials: item.initials;
+                photo: item.photo;
+                has-photo: item.has-photo;
+                active: item.loaded;
+                logo: item.logo;
+                has-logo: item.has-logo;
+                logo-place: root.logo-place;
+            }
+        }
+        RowName { text: item.name; color: item.loaded ? Brand.ink : Brand.dim; }
+    }
+}
+
+// Looks like the next account of the list, still empty.
+component AddButton inherits Pressable {
+    border-radius: 12px;
+    label: "Agregar cuenta";
+    background: self.hovered ? Brand.fill : transparent;
+
+    VerticalLayout {
+        padding: 6px;
+        spacing: 3px;
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 42px;
+                height: 42px;
+                border-radius: 21px;
+                border-width: 1.5px;
+                border-color: Brand.dim;
+                Text {
+                    text: Icons.add;
+                    font-family: Icons.font;
+                    font-size: 13px;
+                    color: Brand.dim;
+                }
+            }
+        }
+        Text { text: "Agregar"; font-size: 11px; color: Brand.dim; horizontal-alignment: center; }
+    }
+}
+
+// The font has no folder that lies flat.
+component FolderIcon inherits Rectangle {
+    in property <color> tint;
+
+    width: 22px;
+    height: 17px;
+    Rectangle { x: 0; y: 0; width: 11px; height: 8px; border-radius: 3px; background: tint; }
+    Rectangle { x: 0; y: 3px; width: 22px; height: 14px; border-radius: 3px; background: tint; }
+}
+
+component NewGroupButton inherits Pressable {
+    width: 34px;
+    height: 34px;
+    label: "Nuevo grupo";
+    background: self.hovered ? Brand.fill : transparent;
+
+    FolderIcon { tint: Brand.ink; }
+    Text { y: 11px; text: "+"; font-size: 13px; font-weight: 700; color: Brand.card; }
+}
+
+component SeparatorTitle inherits Pressable {
+    in property <ListRow> item;
+
+    height: 26px;
+    border-radius: 8px;
+    label: "Editar separación " + item.name;
+    background: self.hovered ? Brand.fill : transparent;
+    draggable: true;
+    drag-item: item;
+
+    HorizontalLayout {
+        padding-left: 5px;
+        padding-right: 5px;
+        spacing: 5px;
+        Text {
+            text: item.name;
+            font-size: 11px;
+            font-weight: 600;
+            color: Brand.dim;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Rectangle { height: 1px; background: Brand.line; }
+        }
+    }
+}
+
+// Closed, it shows the accounts inside. Open, it is the top of a box around them.
+// A closed folder: up to four of its accounts on its color.
+component FolderTile inherits Rectangle {
+    in property <int> tint;
+    in property <[Mini]> minis;
+
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+    background: Brand.folders[tint].with-alpha(0.32);
+    for mini[index] in minis: Avatar {
+        x: 5px + Math.mod(index, 2) * 18px;
+        y: 5px + Math.floor(index / 2) * 18px;
+        size: 16px;
+        id: mini.id;
+        photo: mini.photo;
+        has-photo: mini.has-photo;
+    }
+}
+
+component FolderButton inherits Pressable {
+    in property <ListRow> item;
+
+    border-radius: 14px;
+    label: item.name + (item.open ? ", cerrar carpeta" : ", abrir carpeta");
+    background: item.holds-selected && !item.open ? Brand.glass
+        : self.hovered ? Brand.fill : transparent;
+    draggable: true;
+    drag-item: item;
+
+    VerticalLayout {
+        padding: 6px;
+        padding-left: 3px;
+        padding-right: 3px;
+        spacing: 4px;
+        HorizontalLayout {
+            alignment: center;
+            if item.open: Rectangle {
+                width: 44px;
+                height: 26px;
+                FolderIcon { tint: Brand.folders[item.color]; }
+            }
+            if !item.open: FolderTile { tint: item.color; minis: item.minis; }
+        }
+        RowName { text: item.name; }
+    }
+}
+
+component DropLine inherits Rectangle {
+    height: 4px;
+    Rectangle {
+        width: parent.width - 12px;
+        border-radius: 2px;
+        background: Brand.link;
+    }
+}
+
+component RowView inherits Rectangle {
+    in property <ListRow> item;
+    in property <bool> first;
+    in property <bool> selected;
+    in property <LogoPlace> logo-place;
+    callback select();
+    callback toggle();
+    callback edit-group();
+    private property <bool> is-account: item.kind == RowKind.account || item.kind == RowKind.member;
+    private property <bool> in-folder: item.kind == RowKind.member
+        || (item.kind == RowKind.folder && item.open);
+
+    // Where a drop would go if the pointer is on this row. The first row also takes what is above.
+    private property <float> pointer: (Drag.y - root.absolute-position.y) / root.height;
+    private property <bool> takes-accounts: item.id != Drag.item.id
+        && (Drag.item.kind == RowKind.account || Drag.item.kind == RowKind.member)
+        && (item.kind == RowKind.account || (item.kind == RowKind.folder && !item.open));
+    private property <DropPlace> spot: !Drag.active || Drag.over-pages || pointer >= 1 || (pointer < 0 && !first)
+        ? DropPlace.nowhere
+        : takes-accounts && pointer >= 0.25 && pointer < 0.75 ? DropPlace.into
+        : pointer < 0.5 ? DropPlace.before : DropPlace.after;
+    private property <bool> targeted: Drag.active && !Drag.over-pages && Drag.target == item.id;
+    changed spot => {
+        if (spot != DropPlace.nowhere) {
+            Drag.target = item.id;
+            Drag.place = spot;
+        }
+    }
+
+    Rectangle {
+        // The gap between rows, except inside the box of a folder.
+        height: parent.height - (in-folder && !item.last ? 0px : 4px);
+        y: 0;
+        background: in-folder ? Brand.folders[item.color].with-alpha(0.2) : transparent;
+        border-top-left-radius: item.kind == RowKind.folder ? 14px : 0px;
+        border-top-right-radius: self.border-top-left-radius;
+        border-bottom-left-radius: item.last ? 14px : 0px;
+        border-bottom-right-radius: self.border-bottom-left-radius;
+    }
+
+    VerticalLayout {
+        padding-bottom: in-folder && !item.last ? 0px : 4px;
+        opacity: Drag.active && !Drag.from-page && Drag.item.id == item.id ? 0.35 : 1;
+        if is-account: AccountButton {
+            item: root.item;
+            selected: root.selected;
+            logo-place: root.logo-place;
+            clicked => { root.select(); }
+        }
+        if !is-account: ContextMenuArea {
+            Menu {
+                MenuItem { title: "Editar grupo"; activated => { root.edit-group(); } }
+            }
+            VerticalLayout {
+                if item.kind == RowKind.folder: FolderButton {
+                    item: root.item;
+                    clicked => { root.toggle(); }
+                }
+                if item.kind == RowKind.separator: SeparatorTitle {
+                    item: root.item;
+                    clicked => { root.edit-group(); }
+                }
+            }
+        }
+    }
+
+    if targeted && Drag.place == DropPlace.before: DropLine { y: 0; }
+    if targeted && Drag.place == DropPlace.after: DropLine { y: parent.height - 4px; }
+    if targeted && Drag.place == DropPlace.into: IntoMark {
+        width: parent.width;
+        height: parent.height - 4px;
+        y: 0;
+    }
+}
+
+component WindowButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> danger;
+    callback clicked <=> touch.clicked;
+
+    width: 46px;
+    background: !touch.has-hover ? transparent : danger ? #c42b1c : Brand.fill;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { touch.clicked(); }
+
+    Text {
+        text: icon;
+        font-family: Icons.font;
+        font-size: 10px;
+        color: danger && touch.has-hover ? white : Brand.ink;
+    }
+    touch := TouchArea { }
+}
+
+// A small drawing of a division.
+component DivisionIcon inherits Rectangle {
+    in property <PageDivision> division;
+    in property <color> ink;
+    // Where each line goes, in halves of the drawing.
+    private property <bool> vertical: division != PageDivision.one && division != PageDivision.rows;
+    private property <bool> horizontal: division != PageDivision.one && division != PageDivision.columns;
+
+    width: 20px;
+    height: 16px;
+    border-width: 1.5px;
+    border-radius: 4px;
+    border-color: ink;
+    if vertical: Rectangle {
+        x: 9px;
+        y: division == PageDivision.two-bottom ? 8px : 0px;
+        width: 1.5px;
+        height: division == PageDivision.two-top || division == PageDivision.two-bottom ? 8px : 16px;
+        background: ink;
+    }
+    if horizontal: Rectangle {
+        x: division == PageDivision.two-right ? 10px : 0px;
+        y: 7px;
+        width: division == PageDivision.two-left || division == PageDivision.two-right ? 10px : 20px;
+        height: 1.5px;
+        background: ink;
+    }
+}
+
+component DivisionButton inherits Pressable {
+    in property <PageDivision> division;
+    in property <PageDivision> current;
+
+    width: 34px;
+    height: 34px;
+    background: division == current ? Brand.ink : self.hovered ? Brand.fill : transparent;
+    DivisionIcon { division: root.division; ink: root.division == root.current ? Brand.card : Brand.ink; }
+}
+
+// A place of the content area: the bar of its page or, while something is dragged, its card.
+component Pane inherits Rectangle {
+    in property <PaneView> pane;
+    // Whether there are more.
+    in property <bool> several;
+    in property <bool> arranging;
+    in property <LogoPlace> logo-place;
+    callback select();
+    callback close();
+
+    private property <bool> empty: pane.item.id == 0;
+
+    border-radius: 10px;
+    border-width: pane.active && (several || arranging) ? 2px : 1px;
+    border-color: self.border-width == 2px ? Brand.link : Brand.line;
+    background: Brand.card;
+    if pane.dragged: Rectangle { border-radius: 10px; background: Brand.chosen; }
+
+    if several: Pressable {
+        x: 2px;
+        y: 2px;
+        width: parent.width - 4px;
+        height: 30px;
+        label: empty ? "Página nueva" : pane.item.name;
+        draggable: !empty;
+        is-page: true;
+        drag-item: pane.item;
+        clicked => { root.select(); }
+        HorizontalLayout {
+            padding-left: 9px;
+            padding-right: 2px;
+            spacing: 8px;
+            if !empty: VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 7px;
+                    height: 11px;
+                    for dot in 6: Rectangle {
+                        x: Math.mod(dot, 2) * 4px;
+                        y: Math.floor(dot / 2) * 4px;
+                        width: 2px;
+                        height: 2px;
+                        border-radius: 1px;
+                        background: Brand.dim;
+                    }
+                }
+            }
+            Text {
+                text: empty ? "Página nueva" : pane.item.name;
+                font-size: 12px;
+                font-weight: 600;
+                color: Brand.ink;
+                horizontal-stretch: 1;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.close;
+                    label: "Cerrar " + pane.item.name;
+                    small: true;
+                    clicked => { root.close(); }
+                }
+            }
+        }
+    }
+
+    if arranging && !empty: VerticalLayout {
+        y: several ? 30px : 0px;
+        height: parent.height - self.y;
+        alignment: center;
+        spacing: 10px;
+        HorizontalLayout {
+            alignment: center;
+            Avatar {
+                size: 56px;
+                id: pane.item.id;
+                initials: pane.item.initials;
+                photo: pane.item.photo;
+                has-photo: pane.item.has-photo;
+                logo: pane.item.logo;
+                has-logo: pane.item.has-logo;
+                logo-place: root.logo-place;
+            }
+        }
+        Text {
+            text: pane.item.name;
+            font-weight: 600;
+            color: Brand.ink;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+    if empty: Text {
+        width: parent.width - 32px;
+        text: "Elige una cuenta de la lista o arrástrala hasta aquí.";
+        color: Brand.dim;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+    }
+}
+
+component Divider inherits Rectangle {
+    in property <DividerView> divider;
+    // Where the pointer took it, in the content area.
+    callback moved(length);
+    callback reset();
+
+    Rectangle {
+        width: divider.vertical ? 3px : 38px;
+        height: divider.vertical ? 38px : 3px;
+        border-radius: 1.5px;
+        background: touch.has-hover || touch.pressed ? Brand.link : Brand.dim.with-alpha(0.45);
+    }
+    touch := TouchArea {
+        mouse-cursor: divider.vertical ? ew-resize : ns-resize;
+        moved => {
+            if (self.pressed) {
+                root.moved(divider.vertical ? divider.x + self.mouse-x : divider.y + self.mouse-y);
+            }
+        }
+        double-clicked => { root.reset(); }
+    }
+}
+
+component UpdatePill inherits Pressable {
+    height: 28px;
+    border-radius: 14px;
+    background: Brand.link.with-alpha(self.hovered ? 0.3 : 0.18);
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: root.label;
+            font-size: 12px;
+            font-weight: 600;
+            color: Brand.link;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Replaces the title bar of Windows, so the controls of the page fit in it.
+component TitleBar inherits Rectangle {
+    in property <string> name;
+    in property <bool> browsing;
+    in property <bool> mobile;
+    in property <bool> maximized;
+    callback back();
+    callback reload();
+    callback set-mobile(bool);
+    callback suspend();
+    in property <UpdateState> update-state;
+    in property <bool> update-announced;
+    in property <string> update-version;
+    // How many pages are on screen. Zero if there is a form instead.
+    in property <int> pages;
+    in property <PageDivision> division;
+    in property <bool> can-add-page;
+    callback divide(PageDivision);
+    callback add-page();
+    callback update();
+    callback dismiss-update();
+    callback edit();
+    callback drag();
+    callback minimize();
+    callback toggle-maximized();
+    callback close();
+
+    private property <string> hint;
+    private property <[DivisionOption]> none: [];
+    private property <[DivisionOption]> halves: [
+        { name: "Lado a lado", division: PageDivision.columns },
+        { name: "Una sobre otra", division: PageDivision.rows },
+    ];
+    private property <[DivisionOption]> thirds: [
+        { name: "Dos arriba", division: PageDivision.two-top },
+        { name: "Dos abajo", division: PageDivision.two-bottom },
+        { name: "Dos a la izquierda", division: PageDivision.two-left },
+        { name: "Dos a la derecha", division: PageDivision.two-right },
+    ];
+
+    height: 42px;
+
+    TouchArea {
+        moved => { if (self.pressed) { root.drag(); } }
+        double-clicked => { root.toggle-maximized(); }
+    }
+
+    HorizontalLayout {
+        // With a position, its content does not set the width of the bar, which it depends on.
+        x: 0px;
+        width: root.width;
+        padding-left: 12px;
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: center;
+            BrandLogo { size: 24px; }
+        }
+        // Nothing here depends on the name, so the buttons stay put when the account changes.
+        if browsing || pages > 1: HorizontalLayout {
+            visible: browsing;
+            spacing: 2px;
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.back;
+                    label: "Atrás";
+                    clicked => { root.back(); }
+                    changed hovered => { root.hint = self.hovered ? self.label : ""; }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.reload;
+                    label: "Recargar";
+                    clicked => { root.reload(); }
+                    changed hovered => { root.hint = self.hovered ? self.label : ""; }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.desktop;
+                    label: "Ver como PC";
+                    primary: !mobile;
+                    clicked => { root.set-mobile(false); }
+                    changed hovered => { root.hint = self.hovered ? self.label : ""; }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.phone;
+                    label: "Ver como celular";
+                    primary: mobile;
+                    clicked => { root.set-mobile(true); }
+                    changed hovered => { root.hint = self.hovered ? self.label : ""; }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.suspend;
+                    label: "Suspender";
+                    clicked => { root.suspend(); }
+                    changed hovered => { root.hint = self.hovered ? self.label : ""; }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.edit;
+                    label: "Editar cuenta";
+                    clicked => { root.edit(); }
+                    changed hovered => { root.hint = self.hovered ? self.label : ""; }
+                }
+            }
+        }
+        if pages > 0 && pages < 4: HorizontalLayout {
+            spacing: 2px;
+            Rectangle {
+                width: 9px;
+                Rectangle { x: 0px; width: 1px; height: 20px; background: Brand.line; }
+            }
+            VerticalLayout {
+                visible: can-add-page;
+                alignment: center;
+                IconButton {
+                    icon: Icons.add-page;
+                    label: "Agregar otra página";
+                    clicked => { root.add-page(); }
+                    changed hovered => { root.hint = self.hovered ? self.label : ""; }
+                }
+            }
+            for option in pages == 2 ? root.halves : pages == 3 ? root.thirds : root.none: VerticalLayout {
+                alignment: center;
+                DivisionButton {
+                    division: option.division;
+                    current: root.division;
+                    label: option.name;
+                    clicked => { root.divide(option.division); }
+                    changed hovered => { root.hint = self.hovered ? option.name : ""; }
+                }
+            }
+        }
+        // The name of the button under the pointer goes here too: a floating tip would end up
+        // behind the web page.
+        Text {
+            text: hint != "" ? hint : browsing ? name : pages > 1 ? "Página nueva" : "Lente";
+            font-size: 13px;
+            font-weight: 600;
+            color: hint != "" ? Brand.dim : Brand.ink;
+            horizontal-stretch: 1;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        // The settings offer the update too, so a narrow window leaves it to them.
+        if (root.width >= 860px || pages < 2) && (update-state == UpdateState.downloading || update-state == UpdateState.ready
+            || (update-announced && (update-state == UpdateState.available || update-state == UpdateState.failed))): VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 2px;
+                UpdatePill {
+                    label: update-state == UpdateState.ready ? "Reiniciar para actualizar"
+                        : update-state == UpdateState.downloading ? "Descargando…"
+                        : update-state == UpdateState.failed ? "No se pudo actualizar. Reintentar"
+                        : "Actualizar a " + update-version;
+                    clicked => { root.update(); }
+                }
+                if update-state == UpdateState.available || update-state == UpdateState.failed: IconButton {
+                    icon: Icons.close;
+                    label: "No volver a mostrar esta versión";
+                    small: true;
+                    clicked => { root.dismiss-update(); }
+                }
+            }
+        }
+        HorizontalLayout {
+            WindowButton { icon: Icons.minimize; label: "Minimizar"; clicked => { root.minimize(); } }
+            WindowButton {
+                icon: maximized ? Icons.restore : Icons.maximize;
+                label: maximized ? "Restaurar" : "Maximizar";
+                clicked => { root.toggle-maximized(); }
+            }
+            WindowButton { icon: Icons.close; label: "Cerrar"; danger: true; clicked => { root.close(); } }
+        }
+    }
+}
+
+// The standard text field and check box use the accent color of Windows, which clashes with ours.
+component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> label;
+    in property <string> placeholder;
+    callback accepted();
+    private property <length> cursor-x;
+
+    height: 38px;
+    border-radius: 9px;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Brand.ink : Brand.line;
+    background: Brand.card;
+    forward-focus: input;
+
+    ContextMenuArea {
+        Menu {
+            MenuItem { title: "Cortar"; activated => { input.cut(); } }
+            MenuItem { title: "Copiar"; activated => { input.copy(); } }
+            MenuItem { title: "Pegar"; activated => { input.paste(); } }
+            MenuItem { title: "Seleccionar todo"; activated => { input.select-all(); } }
+        }
+
+        Rectangle {
+            x: 12px;
+            width: parent.width - 24px;
+            clip: true;
+
+            if input.text == "": Text {
+                x: 0;
+                text: placeholder;
+                color: Brand.dim;
+                vertical-alignment: center;
+            }
+            input := TextInput {
+                // Keeps the cursor in view when the text is wider than the field.
+                x: Math.min(0px, parent.width - cursor-x - 8px);
+                cursor-position-changed(position) => { cursor-x = position.x; }
+                width: max(parent.width, self.preferred-width + 2px);
+                height: 100%;
+                single-line: true;
+                vertical-alignment: center;
+                color: Brand.ink;
+                selection-background-color: Brand.selection;
+                selection-foreground-color: Brand.ink;
+                accessible-role: text-input;
+                accessible-label: root.label;
+                accessible-placeholder-text: root.placeholder;
+                accepted => { root.accepted(); }
+            }
+        }
+    }
+}
+
+component Link inherits Pressable {
+    in property <string> text <=> root.label;
+    in property <string> url;
+
+    height: 24px;
+    width: caption.preferred-width;
+    clicked => { Platform.open-url(url); }
+
+    caption := Text {
+        text: root.text;
+        color: Brand.link;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        y: parent.height - 3px;
+        height: 1px;
+        background: root.hovered ? Brand.link : transparent;
+    }
+}
+
+component Title inherits Text {
+    font-size: 20px;
+    font-weight: 600;
+}
+
+component Label inherits Text {
+    font-size: 12px;
+    font-weight: 600;
+    color: Brand.dim;
+}
+
+component Choice inherits Pressable {
+    in property <bool> chosen;
+
+    border-radius: 14px;
+    border-width: chosen ? 2px : 0px;
+    border-color: Brand.link;
+    background: chosen ? Brand.chosen : self.hovered ? Brand.fill-hover : Brand.fill;
+}
+
+component SiteTile inherits Choice {
+    in property <image> logo;
+    in property <bool> has-logo: true;
+
+    height: 88px;
+    horizontal-stretch: 1;
+    min-width: 72px;
+    preferred-width: 72px;
+    VerticalLayout {
+        alignment: center;
+        spacing: 8px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 40px;
+                height: 40px;
+                border-radius: 11px;
+                background: white;
+                if has-logo: Image { source: logo; width: 32px; height: 32px; image-fit: contain; image-rendering: smooth; }
+                if !has-logo: Text {
+                    text: Icons.globe;
+                    font-family: Icons.font;
+                    font-size: 20px;
+                    color: Brand.on-pair;
+                }
+            }
+        }
+        Text {
+            text: root.label;
+            font-size: 12px;
+            color: Brand.ink;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component Segment inherits Pressable {
+    in property <bool> chosen;
+
+    height: 32px;
+    border-radius: 8px;
+    background: chosen ? Brand.ink : self.hovered ? Brand.fill-hover : transparent;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text {
+            text: root.label;
+            font-weight: 600;
+            color: chosen ? Brand.card : Brand.dim;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Holds the segments of one choice.
+component Segments inherits Rectangle {
+    border-radius: 11px;
+    background: Brand.fill;
+    HorizontalLayout {
+        padding: 3px;
+        @children
+    }
+}
+
+component Switch inherits Pressable {
+    in property <string> hint;
+    in-out property <bool> checked;
+    callback toggled(bool);
+
+    height: 42px;
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: checked;
+    clicked => {
+        checked = !checked;
+        toggled(checked);
+    }
+
+    HorizontalLayout {
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: root.label; color: Brand.ink; }
+            Text { text: hint; font-size: 12px; color: Brand.dim; overflow: elide; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 42px;
+                height: 24px;
+                border-radius: 12px;
+                background: checked ? #36ab76 : Brand.fill-hover;
+                Rectangle {
+                    x: checked ? 21px : 3px;
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 9px;
+                    background: white;
+                    animate x { duration: 120ms; }
+                }
+            }
+        }
+    }
+}
+
+// The right side of a form: what is being made, as it will look.
+component PreviewPane inherits Rectangle {
+    width: 290px;
+    border-top-right-radius: 10px;
+    border-bottom-right-radius: 10px;
+    background: Brand.window;
+    VerticalLayout {
+        padding: 20px;
+        spacing: 16px;
+        alignment: center;
+        Label { text: "Así va a quedar"; horizontal-alignment: center; }
+        @children
+    }
+}
+
+// A page as wide as the chosen format.
+component PageSketch inherits Rectangle {
+    in property <bool> mobile;
+
+    width: mobile ? 62px : 150px;
+    height: 104px;
+    border-radius: 12px;
+    border-width: 2px;
+    border-color: Brand.dim;
+    for part[index] in [1.0, 0.7, 0.85]: Rectangle {
+        x: 10px;
+        y: 12px + index * 15px;
+        width: (parent.width - 20px) * part;
+        height: 8px;
+        border-radius: 4px;
+        background: Brand.dim.with-alpha(0.45);
+    }
+}
+
+component AccountPanel inherits HorizontalLayout {
+    in-out property <AccountForm> form;
+    in property <[GroupItem]> groups;
+    in property <LogoPlace> logo-place;
+    in property <string> error;
+    // Whether the preview fits.
+    in property <bool> wide;
+    callback save(AccountForm);
+    callback cancel();
+    callback delete(int);
+    callback choose-photo();
+    callback remove-photo();
+    callback choose-logo();
+
+    private property <bool> confirming: false;
+    // The chosen site. One past the last is any other link.
+    private property <int> site: 0;
+    private property <bool> other: form.id != 0 || site == Sites.all.length;
+    private property <string> shown-name: form.name != "" ? form.name : other ? "Mi sitio" : Sites.all[site].name;
+
+    function submit() {
+        if (!other) {
+            form.url = Sites.all[site].url;
+            form.name = shown-name;
+        }
+        save(form);
+    }
+
+    ScrollView {
+        horizontal-stretch: 1;
+        VerticalLayout {
+            padding: 30px;
+            spacing: 16px;
+            alignment: start;
+
+            Title { text: form.id == 0 ? "Agregar cuenta" : "Editar cuenta"; }
+
+            if form.id == 0: VerticalLayout {
+                spacing: 10px;
+                for line in 2: HorizontalLayout {
+                    spacing: 10px;
+                    for column in 6: SiteTile {
+                        private property <int> index: line * 6 + column;
+                        label: index == Sites.all.length ? "Otro link"
+                            : Sites.all[index].label != "" ? Sites.all[index].label : Sites.all[index].name;
+                        logo: Sites.all[index].logo;
+                        has-logo: index != Sites.all.length;
+                        chosen: site == index;
+                        clicked => { site = index; }
+                    }
+                }
+            }
+
+            if other: VerticalLayout {
+                spacing: 8px;
+                Label { text: "Link del sitio"; }
+                Field {
+                    text <=> form.url;
+                    placeholder: "https://…";
+                    label: "Link del sitio";
+                    accepted => { submit(); }
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Label { text: "Nombre"; }
+                name := Field {
+                    text <=> form.name;
+                    placeholder: other ? "Mi sitio" : Sites.all[site].name;
+                    label: "Nombre";
+                    accepted => { submit(); }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: 28px;
+                VerticalLayout {
+                    spacing: 8px;
+                    Label { text: "Se abre como"; }
+                    Segments {
+                        Segment { label: "PC"; chosen: !form.mobile; clicked => { form.mobile = false; } }
+                        Segment { label: "Celular"; chosen: form.mobile; clicked => { form.mobile = true; } }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 8px;
+                    Label { text: "Foto"; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Pill { height: 38px; text: form.has-photo ? "Cambiar" : "Elegir foto"; clicked => { choose-photo(); } }
+                        if form.has-photo: Pill { text: "Quitar"; clicked => { remove-photo(); } }
+                    }
+                }
+            }
+
+            if form.id != 0: VerticalLayout {
+                spacing: 8px;
+                Label { text: "Logo sobre la foto"; }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 10px;
+                    Segments {
+                        Segment {
+                            label: "El del sitio";
+                            chosen: form.logo == LogoKind.site;
+                            clicked => { form.logo = LogoKind.site; }
+                        }
+                        if form.has-own-logo: Segment {
+                            label: "El mío";
+                            chosen: form.logo == LogoKind.own;
+                            clicked => { form.logo = LogoKind.own; }
+                        }
+                        Segment {
+                            label: "Sin logo";
+                            chosen: form.logo == LogoKind.none;
+                            clicked => { form.logo = LogoKind.none; }
+                        }
+                    }
+                    Pill {
+                        height: 38px;
+                        text: form.has-own-logo ? "Cambiar el mío" : "Cargar el mío";
+                        clicked => { choose-logo(); }
+                    }
+                }
+            }
+
+            if groups.length > 0: VerticalLayout {
+                spacing: 8px;
+                Label { text: "Carpeta"; }
+                FlexboxLayout {
+                    spacing: 6px;
+                    Pill { text: "Ninguna"; primary: form.group == 0; clicked => { form.group = 0; } }
+                    for group in groups: Pill {
+                        text: group.name;
+                        primary: form.group == group.id;
+                        clicked => { form.group = group.id; }
+                    }
+                }
+            }
+
+            Switch {
+                label: "Siempre activa";
+                hint: "No se suspende aunque no la mires";
+                checked <=> form.keep-active;
+            }
+
+            if error != "": Text { text: error; color: Brand.error; wrap: word-wrap; }
+
+            HorizontalLayout {
+                spacing: 8px;
+                if form.id != 0 && !confirming: Pill { text: "Eliminar cuenta"; clicked => { confirming = true; } }
+                Rectangle { horizontal-stretch: 1; }
+                Pill { text: "Cancelar"; clicked => { cancel(); } }
+                Pill { text: form.id == 0 ? "Agregar" : "Guardar"; primary: true; clicked => { submit(); } }
+            }
+            if confirming: Text {
+                text: "Se borrará de Lente, junto con su sesión y sus datos en este equipo. No se puede deshacer. Tu cuenta en el sitio web no se toca.";
+                color: Brand.ink;
+                wrap: word-wrap;
+            }
+            if confirming: HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                Pill { text: "Sí, eliminar"; clicked => { delete(form.id); } }
+                Pill { text: "No"; clicked => { confirming = false; } }
+            }
+        }
+    }
+
+    if wide: PreviewPane {
+        HorizontalLayout {
+            alignment: center;
+            Avatar {
+                size: 88px;
+                id: form.tone;
+                initials: Logic.initials(shown-name);
+                photo: form.photo;
+                has-photo: form.has-photo;
+                logo: form.id == 0 ? Sites.all[site].logo : form.logo == LogoKind.own ? form.own-logo : form.site-logo;
+                has-logo: form.id == 0 ? !other : (form.logo == LogoKind.own && form.has-own-logo)
+                    || (form.logo == LogoKind.site && form.has-site-logo);
+                logo-place: root.logo-place;
+            }
+        }
+        Title { text: shown-name; horizontal-alignment: center; overflow: elide; }
+        HorizontalLayout {
+            alignment: center;
+            PageSketch { mobile: form.mobile; }
+        }
+        Text {
+            text: form.mobile ? "Formato celular" : "Formato PC";
+            color: Brand.dim;
+            horizontal-alignment: center;
+        }
+        if other && !form.has-site-logo && form.logo == LogoKind.site: Text {
+            text: "Lente busca el logo del sitio al abrir la cuenta.";
+            color: Brand.dim;
+            font-size: 12px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+
+    init => { name.focus(); }
+}
+
+component TypeCard inherits Choice {
+    in property <string> hint;
+
+    height: 76px;
+    horizontal-stretch: 1;
+    min-width: 200px;
+    preferred-width: 200px;
+    HorizontalLayout {
+        padding: 14px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            @children
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: root.label; font-weight: 600; color: Brand.ink; }
+            Text { text: hint; font-size: 12px; color: Brand.dim; wrap: word-wrap; }
+        }
+    }
+}
+
+component SeparatorLine inherits HorizontalLayout {
+    in property <string> name;
+
+    spacing: 5px;
+    padding: 4px;
+    Text { text: name; font-size: 11px; font-weight: 600; color: Brand.dim; overflow: elide; }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        Rectangle { height: 1px; background: Brand.line; }
+    }
+}
+
+component PreviewRow inherits VerticalLayout {
+    in property <ListRow> item;
+    in property <LogoPlace> logo-place;
+
+    padding: 5px;
+    spacing: 4px;
+    HorizontalLayout {
+        alignment: center;
+        Avatar {
+            size: 42px;
+            id: item.id;
+            initials: item.initials;
+            photo: item.photo;
+            has-photo: item.has-photo;
+            logo: item.logo;
+            has-logo: item.has-logo;
+            logo-place: root.logo-place;
+        }
+    }
+    RowName { text: item.name; }
+}
+
+component GroupPanel inherits HorizontalLayout {
+    in-out property <GroupForm> form;
+    in property <[GroupMember]> members;
+    // The accounts marked so far, whole and in miniature.
+    in property <[ListRow]> preview;
+    in property <[Mini]> minis;
+    in property <LogoPlace> logo-place;
+    in property <string> error;
+    in property <bool> wide;
+    callback save(GroupForm);
+    callback cancel();
+    callback delete(int);
+    callback set-inside(int, bool);
+
+    private property <string> shown-name: form.name != "" ? form.name : "Empresa";
+
+    ScrollView {
+        horizontal-stretch: 1;
+        VerticalLayout {
+            padding: 30px;
+            spacing: 16px;
+            alignment: start;
+
+            Title { text: form.id == 0 ? "Nuevo grupo" : "Editar grupo"; }
+            HorizontalLayout {
+                spacing: 10px;
+                TypeCard {
+                    label: "Carpeta";
+                    hint: "Se abre y se cierra. Guarda cuentas adentro.";
+                    chosen: form.folder;
+                    clicked => { form.folder = true; }
+                    FolderTile { tint: form.color; minis: minis; }
+                }
+                TypeCard {
+                    label: "Separación";
+                    hint: "Un título entre cuentas.";
+                    chosen: !form.folder;
+                    clicked => { form.folder = false; }
+                    Rectangle {
+                        width: 44px;
+                        height: 30px;
+                        Rectangle { y: 4px; height: 3px; border-radius: 1.5px; background: Brand.dim; }
+                        Rectangle { y: 14px; width: 14px; height: 14px; border-radius: 7px; background: Brand.dim.with-alpha(0.5); }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Label { text: "Nombre"; }
+                name := Field {
+                    text <=> form.name;
+                    placeholder: "Empresa";
+                    label: "Nombre";
+                    accepted => { save(form); }
+                }
+            }
+            if form.folder: VerticalLayout {
+                spacing: 10px;
+                Label { text: "Color"; }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 6px;
+                    for color[index] in Brand.folders: Pressable {
+                        width: 36px;
+                        height: 36px;
+                        border-radius: 18px;
+                        border-width: form.color == index ? 2px : 0px;
+                        border-color: Brand.ink;
+                        label: ["Verde", "Celeste", "Azul", "Morado", "Rosa", "Naranjo"][index];
+                        clicked => { form.color = index; }
+                        Rectangle { width: 26px; height: 26px; border-radius: 13px; background: color; }
+                    }
+                }
+            }
+            if form.folder && members.length > 0: VerticalLayout {
+                spacing: 8px;
+                Label { text: "Cuentas adentro"; }
+                FlexboxLayout {
+                    spacing: 8px;
+                    for member[index] in members: Choice {
+                        width: 92px;
+                        height: 88px;
+                        label: member.account.name + (member.inside ? ", adentro" : "");
+                        chosen: member.inside;
+                        clicked => { set-inside(index, !member.inside); }
+                        VerticalLayout {
+                            alignment: center;
+                            PreviewRow { item: member.account; logo-place: root.logo-place; }
+                        }
+                        if member.inside: Rectangle {
+                            x: parent.width - 23px;
+                            y: 5px;
+                            width: 18px;
+                            height: 18px;
+                            border-radius: 9px;
+                            background: Brand.link;
+                            Text { text: Icons.check; font-family: Icons.font; font-size: 10px; color: Brand.card; }
+                        }
+                    }
+                }
+            }
+            if !form.folder: Text {
+                text: "Después arrástrala donde quieras en la lista.";
+                color: Brand.dim;
+                wrap: word-wrap;
+            }
+
+            if error != "": Text { text: error; color: Brand.error; wrap: word-wrap; }
+
+            HorizontalLayout {
+                spacing: 8px;
+                if form.id != 0: Pill { text: "Eliminar grupo"; clicked => { delete(form.id); } }
+                if form.id != 0 && form.folder: Text {
+                    text: "Las cuentas se quedan.";
+                    color: Brand.dim;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Pill { text: "Cancelar"; clicked => { cancel(); } }
+                Pill { text: form.id == 0 ? "Crear" : "Guardar"; primary: true; clicked => { save(form); } }
+            }
+        }
+    }
+
+    if wide: PreviewPane {
+        if form.folder: HorizontalLayout {
+            alignment: center;
+            spacing: 16px;
+            VerticalLayout {
+                alignment: start;
+                Rectangle {
+                    width: 84px;
+                    border-radius: 14px;
+                    background: Brand.glass;
+                    VerticalLayout {
+                        padding: 8px;
+                        spacing: 4px;
+                        HorizontalLayout { alignment: center; FolderTile { tint: form.color; minis: minis; } }
+                        RowName { text: shown-name; }
+                    }
+                }
+            }
+            Rectangle {
+                width: 84px;
+                border-radius: 14px;
+                clip: true;
+                background: Brand.folders[form.color].with-alpha(0.2);
+                VerticalLayout {
+                    padding: 8px;
+                    spacing: 4px;
+                    alignment: start;
+                    HorizontalLayout { alignment: center; FolderIcon { tint: Brand.folders[form.color]; } }
+                    RowName { text: shown-name; }
+                    for item in preview: PreviewRow { item: item; logo-place: root.logo-place; }
+                }
+            }
+        }
+        if form.folder: Text { text: "Cerrada y abierta"; color: Brand.dim; horizontal-alignment: center; }
+        if !form.folder: HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                width: 92px;
+                SeparatorLine { name: shown-name; }
+                for member[index] in members: VerticalLayout {
+                    if index < 2: PreviewRow { item: member.account; logo-place: root.logo-place; }
+                }
+            }
+        }
+    }
+
+    init => { name.focus(); }
+}
+
+component UpdateBox inherits Rectangle {
+    in property <UpdateState> state;
+    in property <string> current;
+    in property <string> found;
+    in property <string> error;
+    in property <bool> notify;
+    callback act();
+
+    private property <bool> busy: state == UpdateState.checking || state == UpdateState.downloading;
+
+    border-radius: 14px;
+    background: Brand.fill;
+    HorizontalLayout {
+        padding: 14px;
+        spacing: 14px;
+        VerticalLayout { alignment: center; BrandLogo { size: 44px; } }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: "Lente " + current; font-weight: 600; color: Brand.ink; }
+            Text {
+                text: state == UpdateState.checking ? "Buscando…"
+                    : state == UpdateState.current ? "Tienes la última versión"
+                    : state == UpdateState.available ? "La " + found + " está lista para descargar"
+                    : state == UpdateState.downloading ? "Descargando la " + found + "…"
+                    : state == UpdateState.ready ? "La " + found + " se instala al reiniciar. Tus cuentas y sesiones se mantienen."
+                    : state == UpdateState.failed ? error
+                    : notify ? "Busca sola al abrir y una vez al día" : "Solo busca cuando tú lo pides";
+                color: state == UpdateState.failed ? Brand.error : Brand.dim;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Pill {
+                text: state == UpdateState.available || state == UpdateState.downloading ? "Descargar"
+                    : state == UpdateState.ready ? "Reiniciar" : "Buscar actualización";
+                primary: true;
+                opacity: busy ? 0.5 : 1;
+                clicked => { act(); }
+            }
+        }
+    }
+}
+
+component Corner inherits Pressable {
+    in property <LogoPlace> place;
+    in property <LogoPlace> current;
+    in property <ListRow> sample;
+
+    width: 40px;
+    height: 40px;
+    border-radius: 13px;
+    border-width: place == current ? 0px : 1.5px;
+    border-color: self.hovered ? Brand.ink : Brand.dim;
+    background: place == current ? transparent : Brand.card.with-alpha(self.hovered ? 0.8 : 0.45);
+
+    if place == current && sample.has-logo: LogoBadge { size: 40px; source: sample.logo; }
+    if place == current && !sample.has-logo: Rectangle {
+        border-radius: 13px;
+        background: Brand.ink;
+        Text { text: Icons.globe; font-family: Icons.font; font-size: 18px; color: Brand.card; }
+    }
+}
+
+// An account seen up close. Its four corners are the places the logo can take.
+component LogoChooser inherits Rectangle {
+    in property <ListRow> sample;
+    in property <LogoPlace> place;
+    callback choose(LogoPlace);
+
+    width: 132px;
+    height: 132px;
+    border-radius: 18px;
+    background: Brand.fill;
+
+    Avatar {
+        size: 96px;
+        id: sample.id;
+        initials: sample.initials;
+        photo: sample.photo;
+        has-photo: sample.has-photo;
+    }
+    Corner {
+        x: 10px;
+        y: 10px;
+        label: "Arriba a la izquierda";
+        place: LogoPlace.top-left;
+        current: root.place;
+        sample: root.sample;
+        clicked => { choose(self.place); }
+    }
+    Corner {
+        x: 82px;
+        y: 10px;
+        label: "Arriba a la derecha";
+        place: LogoPlace.top-right;
+        current: root.place;
+        sample: root.sample;
+        clicked => { choose(self.place); }
+    }
+    Corner {
+        x: 10px;
+        y: 82px;
+        label: "Abajo a la izquierda";
+        place: LogoPlace.bottom-left;
+        current: root.place;
+        sample: root.sample;
+        clicked => { choose(self.place); }
+    }
+    Corner {
+        x: 82px;
+        y: 82px;
+        label: "Abajo a la derecha";
+        place: LogoPlace.bottom-right;
+        current: root.place;
+        sample: root.sample;
+        clicked => { choose(self.place); }
+    }
+}
+
+component SettingsPanel inherits VerticalLayout {
+    in-out property <int> suspend-minutes;
+    in-out property <ThemeChoice> theme;
+    in-out property <LogoPlace> logo-place;
+    in property <string> data-path;
+    in property <string> version;
+    private property <[ThemeOption]> themes: [
+        { name: "Como Windows", theme: ThemeChoice.system },
+        { name: "Claro", theme: ThemeChoice.light },
+        { name: "Oscuro", theme: ThemeChoice.dark },
+    ];
+    in property <ListRow> sample;
+    private property <[SuspendOption]> choices: [
+        { name: "Nunca", minutes: 0 },
+        { name: "1 min", minutes: 1 },
+        { name: "5 min", minutes: 5 },
+        { name: "15 min", minutes: 15 },
+        { name: "30 min", minutes: 30 },
+        { name: "1 hora", minutes: 60 },
+    ];
+    callback set-suspend-minutes(int);
+    callback set-theme(ThemeChoice);
+    callback set-logo-place(LogoPlace);
+    in property <UpdateState> update-state;
+    in property <string> update-version;
+    in property <string> update-error;
+    in-out property <bool> notify-updates;
+    callback update();
+    callback set-notify-updates(bool);
+    callback close();
+
+    alignment: start;
+    spacing: 10px;
+
+    Title { text: "Ajustes"; }
+    Text { text: "Tema"; }
+    HorizontalLayout {
+        alignment: start;
+        spacing: 6px;
+        for option in themes: Pill {
+            text: option.name;
+            primary: theme == option.theme;
+            clicked => {
+                theme = option.theme;
+                set-theme(option.theme);
+            }
+        }
+    }
+    Text { text: "Posición del logo"; }
+    HorizontalLayout {
+        alignment: start;
+        spacing: 20px;
+        LogoChooser {
+            sample: root.sample;
+            place: logo-place;
+            choose(place) => {
+                logo-place = place;
+                set-logo-place(place);
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 8px;
+            Text { text: "Haz clic en la esquina donde lo quieres."; color: Brand.dim; }
+            HorizontalLayout {
+                alignment: start;
+                Pill {
+                    text: "No mostrar";
+                    primary: logo-place == LogoPlace.hidden;
+                    clicked => {
+                        logo-place = LogoPlace.hidden;
+                        set-logo-place(LogoPlace.hidden);
+                    }
+                }
+            }
+        }
+    }
+    Text { text: "Suspender una cuenta que llevas sin mirar"; wrap: word-wrap; }
+    HorizontalLayout {
+        alignment: start;
+        spacing: 6px;
+        for choice in choices: Pill {
+            text: choice.name;
+            primary: suspend-minutes == choice.minutes;
+            clicked => {
+                suspend-minutes = choice.minutes;
+                set-suspend-minutes(choice.minutes);
+            }
+        }
+    }
+    Text {
+        text: "Suspender libera la memoria y conserva la sesión. Al volver, la página se recarga: lo que hayas escrito sin enviar se pierde. No se suspende una página que está sonando.";
+        wrap: word-wrap;
+        opacity: 0.8;
+    }
+    Text { text: "Actualizaciones"; }
+    UpdateBox {
+        state: update-state;
+        current: version;
+        found: update-version;
+        error: update-error;
+        notify: notify-updates;
+        act => { update(); }
+    }
+    Switch {
+        label: "Avisarme de versiones nuevas";
+        hint: "Un botón arriba, junto al nombre";
+        checked <=> notify-updates;
+        toggled(on) => { set-notify-updates(on); }
+    }
+    Text { text: "Tus datos están en: " + data-path; wrap: word-wrap; opacity: 0.8; }
+    HorizontalLayout {
+        alignment: start;
+        Pill { text: "Listo"; primary: true; clicked => { close(); } }
+    }
+    Rectangle { height: 1px; background: Brand.line; }
+    HorizontalLayout {
+        alignment: start;
+        spacing: 4px;
+        Text { text: "Creado por"; vertical-alignment: center; }
+        Link { text: "chaska-dev"; url: "https://github.com/chaska-dev"; }
+        Text { text: " · Licencia MIT"; vertical-alignment: center; }
+    }
+}
+
+export component MainWindow inherits Window {
+    in property <[ListRow]> rows;
+    in property <bool> has-accounts;
+    // An account to show the settings with.
+    in property <ListRow> sample;
+    in property <[GroupItem]> groups;
+    // Zero when no account is open.
+    in property <int> selected;
+    in property <string> selected-name;
+    in property <bool> selected-mobile;
+    in property <[PaneView]> panes;
+    in property <[DividerView]> dividers;
+    in property <PageDivision> division;
+    in property <bool> can-add-page;
+    // An account is being taken to the pages, and cards stand for them.
+    in property <bool> arranging;
+    in property <Panel> panel;
+    in-out property <AccountForm> form;
+    in-out property <GroupForm> group-form;
+    in property <[GroupMember]> group-members;
+    in property <[ListRow]> group-preview;
+    in property <[Mini]> group-minis;
+    in-out property <UpdateState> update-state;
+    in property <string> update-version;
+    in property <string> update-error;
+    // Whether the title bar offers the new version.
+    in property <bool> update-announced;
+    in-out property <bool> notify-updates;
+    in property <string> error;
+    in-out property <int> suspend-minutes;
+    in-out property <ThemeChoice> theme;
+    in-out property <LogoPlace> logo-place;
+    in property <string> data-path;
+    in property <string> version;
+
+    out property <length> content-x: content.absolute-position.x;
+    out property <length> content-y: content.absolute-position.y;
+    out property <length> content-width: content.width;
+    out property <length> content-height: content.height;
+
+    out property <length> content-radius: content.border-radius;
+
+    callback select(int);
+    callback back();
+    callback reload();
+    callback suspend();
+    callback set-mobile(bool);
+    callback divide(PageDivision);
+    callback add-page();
+    callback close-page(int);
+    callback move-divider(vertical: bool, to: length);
+    callback reset-divider(vertical: bool);
+    callback add-account();
+    callback edit-account();
+    callback save-account(AccountForm);
+    callback delete-account(int);
+    callback choose-photo();
+    callback remove-photo();
+    callback choose-logo();
+    callback open-settings();
+    callback close-panel();
+    callback set-suspend-minutes(int);
+    callback update();
+    callback dismiss-update();
+    callback set-notify-updates(bool);
+    callback toggle-folder(int);
+    callback add-group();
+    callback edit-group(int);
+    callback save-group(GroupForm);
+    callback delete-group(int);
+    callback set-inside(int, bool);
+    callback set-theme(ThemeChoice);
+    callback set-logo-place(LogoPlace);
+    callback drag();
+    callback content-changed();
+
+    public function set-dark(dark: bool) {
+        Brand.dark = dark;
+        Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    title: selected == 0 ? "Lente" : selected-name + " · Lente";
+    icon: @image-url("../assets/lente.png");
+    preferred-width: 1180px;
+    preferred-height: 780px;
+    min-width: 720px;
+    min-height: 480px;
+    background: Brand.window;
+    no-frame: true;
+    resize-border-width: self.maximized ? 0px : 6px;
+
+    private property <bool> browsing: panel == Panel.page && selected != 0;
+
+    VerticalLayout {
+        TitleBar {
+            name: selected-name;
+            browsing: root.browsing;
+            pages: panel == Panel.page ? panes.length : 0;
+            division: root.division;
+            can-add-page: root.can-add-page;
+            divide(division) => { root.divide(division); }
+            add-page => { root.add-page(); }
+            update-state: root.update-state;
+            update-announced: root.update-announced;
+            update-version: root.update-version;
+            update => { root.update(); }
+            dismiss-update => { root.dismiss-update(); }
+            mobile: selected-mobile;
+            maximized: root.maximized;
+            back => { root.back(); }
+            reload => { root.reload(); }
+            set-mobile(mobile) => { root.set-mobile(mobile); }
+            suspend => { root.suspend(); }
+            edit => { root.edit-account(); }
+            drag => { root.drag(); }
+            minimize => { root.minimized = true; }
+            toggle-maximized => { root.maximized = !root.maximized; }
+            close => { root.close(); }
+        }
+
+        HorizontalLayout {
+            padding-right: 8px;
+            padding-bottom: 8px;
+
+            VerticalLayout {
+                width: Drag.list-width;
+                padding-left: 6px;
+                padding-right: 6px;
+                spacing: 4px;
+
+                flick := Flickable {
+                    // Dragging moves accounts; the wheel scrolls.
+                    interactive: false;
+                    vertical-stretch: 1;
+                    content-height: list.preferred-height;
+                    list := VerticalLayout {
+                        alignment: start;
+                        for item[index] in rows: RowView {
+                            first: index == 0;
+                            item: item;
+                            selected: item.id == root.selected;
+                            logo-place: root.logo-place;
+                            select => { root.select(item.id); }
+                            toggle => { root.toggle-folder(item.id); }
+                            edit-group => { root.edit-group(item.id); }
+                        }
+                        add := AddButton {
+                            private property <bool> targeted: Drag.active && !Drag.over-pages && Drag.y >= self.absolute-position.y;
+                            changed targeted => {
+                                if (targeted) {
+                                    Drag.target = 0;
+                                    Drag.place = DropPlace.after;
+                                }
+                            }
+                            clicked => { root.add-account(); }
+                            if Drag.active && !Drag.over-pages && Drag.target == 0 && Drag.place == DropPlace.after: DropLine { y: 0; }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    if has-accounts: NewGroupButton { clicked => { root.add-group(); } }
+                    IconButton { icon: Icons.settings; label: "Ajustes"; clicked => { root.open-settings(); } }
+                }
+            }
+
+            VerticalLayout {
+                // Outside the content area, where the web page would cover it.
+                if panel == Panel.page && error != "": HorizontalLayout {
+                    padding: 8px;
+                    Text { text: error; color: Brand.error; wrap: word-wrap; }
+                }
+
+                // The web page is drawn on top of this rectangle.
+                content := Rectangle {
+                    vertical-stretch: 1;
+                    horizontal-stretch: 1;
+                    border-radius: 10px;
+                    background: panel == Panel.page && (panes.length > 1 || arranging || (browsing && selected-mobile))
+                        ? transparent : Brand.card;
+                    changed width => { root.content-changed(); }
+                    changed height => { root.content-changed(); }
+                    changed absolute-position => { root.content-changed(); }
+
+                    if panel == Panel.page && panes.length == 0: VerticalLayout {
+                        padding: 32px;
+                        spacing: 16px;
+                        alignment: center;
+                        HorizontalLayout {
+                            alignment: center;
+                            BrandLogo { size: 76px; }
+                        }
+                        Text {
+                            text: !has-accounts ? "Agrega tu primera cuenta para empezar."
+                                : "Elige una cuenta de la lista.";
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                        if !has-accounts: HorizontalLayout {
+                            alignment: center;
+                            Pill { text: "Agregar cuenta"; primary: true; clicked => { root.add-account(); } }
+                        }
+                    }
+
+                    if panel == Panel.page && (panes.length > 1 || arranging): Rectangle {
+                        for pane in panes: Pane {
+                            x: pane.x;
+                            y: pane.y;
+                            width: pane.width;
+                            height: pane.height;
+                            pane: pane;
+                            several: panes.length > 1;
+                            arranging: root.arranging;
+                            logo-place: root.logo-place;
+                            select => { root.select(pane.item.id); }
+                            close => { root.close-page(pane.item.id); }
+                            animate x, y, width, height {
+                                duration: root.arranging ? 140ms : 0ms;
+                                easing: ease-out;
+                            }
+                        }
+                        for divider in root.arranging ? [] : dividers: Divider {
+                            x: divider.x;
+                            y: divider.y;
+                            width: divider.width;
+                            height: divider.height;
+                            divider: divider;
+                            moved(to) => { root.move-divider(divider.vertical, to); }
+                            reset => { root.reset-divider(divider.vertical); }
+                        }
+                    }
+
+                    if panel == Panel.account: AccountPanel {
+                        width: 100%;
+                        height: 100%;
+                        wide: content.width > 860px;
+                        form <=> root.form;
+                        groups: root.groups;
+                        logo-place: root.logo-place;
+                        error: root.error;
+                        save(form) => { root.save-account(form); }
+                        cancel => { root.close-panel(); }
+                        delete(id) => { root.delete-account(id); }
+                        choose-photo => { root.choose-photo(); }
+                        choose-logo => { root.choose-logo(); }
+                        remove-photo => { root.remove-photo(); }
+                    }
+                    if panel == Panel.group: GroupPanel {
+                        width: 100%;
+                        height: 100%;
+                        wide: content.width > 860px;
+                        form <=> root.group-form;
+                        members: root.group-members;
+                        preview: root.group-preview;
+                        minis: root.group-minis;
+                        logo-place: root.logo-place;
+                        error: root.error;
+                        save(form) => { root.save-group(form); }
+                        cancel => { root.close-panel(); }
+                        delete(id) => { root.delete-group(id); }
+                        set-inside(index, inside) => { root.set-inside(index, inside); }
+                    }
+                    if panel == Panel.settings: ScrollView {
+                        VerticalLayout {
+                            padding: 32px;
+                            alignment: start;
+                            SettingsPanel {
+                                theme <=> root.theme;
+                                logo-place <=> root.logo-place;
+                                sample: root.sample;
+                                set-theme(theme) => { root.set-theme(theme); }
+                                set-logo-place(place) => { root.set-logo-place(place); }
+                                suspend-minutes <=> root.suspend-minutes;
+                                update-state: root.update-state;
+                                update-version: root.update-version;
+                                update-error: root.update-error;
+                                notify-updates <=> root.notify-updates;
+                                update => { root.update(); }
+                                set-notify-updates(on) => { root.set-notify-updates(on); }
+                                data-path: root.data-path;
+                                version: root.version;
+                                set-suspend-minutes(minutes) => { root.set-suspend-minutes(minutes); }
+                                close => { root.close-panel(); }
+                            }
+                        }
+                    }
+
+                    // The license of Slint asks for this badge.
+                    if panel == Panel.settings: AboutSlint {
+                        x: parent.width - self.width - 8px;
+                        y: parent.height - self.height - 4px;
+                        width: 128px;
+                        height: 100px;
+                    }
+                }
+            }
+        }
+    }
+
+    // Follows the pointer while a row is dragged.
+    if Drag.active: Avatar {
+        x: Drag.x - self.width / 2;
+        y: Drag.y - self.height / 2;
+        size: 42px;
+        id: Drag.item.id;
+        initials: Drag.item.initials;
+        photo: Drag.item.photo;
+        has-photo: Drag.item.has-photo;
+        visible: Drag.item.initials != "" || Drag.item.has-photo;
+        opacity: 0.85;
+    }
+    // Scrolls a long list when the pointer gets to one of its ends.
+    Timer {
+        interval: 16ms;
+        running: Drag.active;
+        triggered => {
+            if (Drag.y < flick.absolute-position.y + 30px) {
+                flick.content-y = Math.min(0px, flick.content-y + 6px);
+            } else if (Drag.y > flick.absolute-position.y + flick.height - 30px) {
+                flick.content-y = Math.max(Math.min(0px, flick.height - flick.content-height), flick.content-y - 6px);
+            }
+        }
+    }
+}
