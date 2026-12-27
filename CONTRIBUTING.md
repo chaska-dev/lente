@@ -27,7 +27,8 @@ Para probar con otros datos, define `LENTE_DATA_DIR` con una carpeta vacía. Si 
 ## Publicar una versión
 
 1. Sube el número en `Cargo.toml`, compila para actualizar `Cargo.lock` y súbelo todo a `main`.
-2. Crea la etiqueta con ese número y súbela:
+2. Escribe las novedades en `docs/releases/v0.2.0.md`, con la versión anterior como modelo. Sin ese archivo, GitHub pone una lista de cambios.
+3. Crea la etiqueta con ese número y súbela:
 
 ```powershell
 git tag v0.2.0
