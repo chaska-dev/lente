@@ -4,79 +4,79 @@
 
 # Lente
 
-Varias cuentas de cualquier sitio web en una sola ventana, cada una con su propia sesión.<br>Ligera, hecha en Rust, para Windows.
+Several accounts of any website in one window, each with its own session.<br>Lightweight, written in Rust, for Windows.
 
-**Español** · [English](README.en.md) · [Português](README.pt.md)
+**English** · [Español](README.es.md) · [Português](README.pt.md)
 
-<a href="https://github.com/chaska-dev/lente/releases/latest/download/Lente-Setup.exe"><img src="docs/descargar.svg" alt="Descargar para Windows"></a>
+<a href="https://github.com/chaska-dev/lente/releases/latest/download/Lente-Setup.exe"><img src="docs/download.svg" alt="Download for Windows"></a>
 
-Gratis y de código abierto · Windows 10 y 11 de 64 bits · [Todas las versiones](https://github.com/chaska-dev/lente/releases/latest)
+Free and open source · 64-bit Windows 10 and 11 · [All versions](https://github.com/chaska-dev/lente/releases/latest)
 
-<img src="docs/cuatro-paginas.png" width="860" alt="Cuatro cuentas a la vez en Lente">
+<img src="docs/cuatro-paginas.png" width="860" alt="Four accounts at once in Lente">
 
 </div>
 
-## Qué hace
+## What it does
 
-- **Sesiones separadas.** Varias cuentas del mismo sitio, sin cerrar una para entrar a otra. Inicias sesión una vez en cada una.
-- **Hasta cuatro a la vez.** Arrastra una cuenta sobre la página y las demás le hacen espacio donde la lleves.
-- **Formato PC o celular** para cada cuenta, sin emulador.
-- **Ligera.** La app usa unos 13 MB de memoria, más lo que pida cada página. Las cuentas que no miras se suspenden a los 5 minutos y conservan la sesión; tú eliges el tiempo.
-- **Lista a tu gusto.** Carpetas de colores, separaciones, foto propia y el logo del sitio en la esquina que prefieras.
-- **Tema claro u oscuro**, o el mismo de Windows.
-- **Se actualiza sola** cuando tú se lo pides: avisa arriba y son dos clics.
+- **Separate sessions.** Several accounts of the same site, without signing out of one to use another. You sign in once to each.
+- **Up to four at once.** Drag an account over the page and the others make room wherever you take it.
+- **Desktop or phone format** for each account, with no emulator.
+- **Lightweight.** The app uses about 13 MB of memory, plus what each page needs. Accounts you are not looking at are suspended after 5 minutes and stay signed in; you choose the time.
+- **A list your way.** Colored folders, separators, your own pictures, and the logo of the site in the corner you prefer.
+- **Light or dark theme**, or the one Windows uses.
+- **Updates itself** when you say so: it tells you at the top, and it takes two clicks.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/arrastrar.png" alt="Arrastra una cuenta y las demás le hacen espacio"></td>
-<td width="50%"><img src="docs/agregar.png" alt="Agrega una cuenta de cualquier sitio"></td>
+<td width="50%"><img src="docs/arrastrar.png" alt="Drag an account and the others make room for it"></td>
+<td width="50%"><img src="docs/agregar.png" alt="Add an account of any website"></td>
 </tr>
 <tr>
-<td align="center">Arrastra una cuenta y las demás le hacen espacio</td>
-<td align="center">Agrega una cuenta de cualquier sitio</td>
+<td align="center">Drag an account and the others make room for it</td>
+<td align="center">Add an account of any website</td>
 </tr>
 </table>
 
-<div align="center"><img src="docs/oscuro.png" width="720" alt="Tema oscuro"><br>Tema oscuro</div>
+<div align="center"><img src="docs/oscuro.png" width="720" alt="Dark theme"><br>Dark theme</div>
 
-*Las cuentas y páginas de las capturas son inventadas.*
+*The accounts and pages in the screenshots are made up.*
 
-## Instalar
+## Install
 
-1. Descarga [`Lente-Setup.exe`](https://github.com/chaska-dev/lente/releases/latest/download/Lente-Setup.exe) y ábrelo. No pide permisos de administrador.
-2. Elige la carpeta. El instalador revisa si falta WebView2, el componente de Microsoft que muestra las páginas, y solo en ese caso lo instala.
+1. Download [`Lente-Setup.exe`](https://github.com/chaska-dev/lente/releases/latest/download/Lente-Setup.exe) and open it. It does not ask for administrator rights.
+2. Choose the folder. The installer checks for WebView2, the Microsoft component that shows the pages, and installs it only if it is missing.
 
-¿Prefieres no instalar? [`lente.exe`](https://github.com/chaska-dev/lente/releases/latest/download/lente.exe) funciona solo, desde cualquier carpeta.
+Rather not install anything? [`lente.exe`](https://github.com/chaska-dev/lente/releases/latest/download/lente.exe) works on its own, from any folder.
 
-Lente todavía no tiene firma digital, así que Windows puede mostrar "Windows protegió su PC". Para seguir, elige **Más información** y **Ejecutar de todas formas**. Cada versión publica el SHA-256 de sus archivos.
+Lente is not digitally signed yet, so Windows may show "Windows protected your PC". To continue, choose **More info** and **Run anyway**. Each version publishes the SHA-256 of its files.
 
-Al actualizar se cambia solo el programa: tus cuentas y sesiones quedan como estaban y no se vuelve a instalar nada que ya tengas.
+An update replaces only the program: your accounts and sessions stay as they were, and nothing you already have is installed again.
 
-## Tus datos
+## Your data
 
-Todo queda en tu equipo, en `%LOCALAPPDATA%\Lente`. Lente no ve ni guarda tus contraseñas y no tiene servidor. Para saber si hay una versión nueva consulta GitHub al abrir y una vez al día; se apaga en Ajustes. Quien pueda abrir tu usuario de Windows puede abrir tus sesiones, igual que en un navegador. Las cookies se guardan cifradas con la protección de datos de Windows, ligada a tu usuario; eso no te protege de un virus que se ejecute en tu propia sesión.
+Everything stays on your computer, in `%LOCALAPPDATA%\Lente`. Lente does not see or store your passwords, and it has no server. To find new versions it asks GitHub when it opens and once a day; you can turn that off in the settings. Anyone who can open your Windows user can open your sessions, as in a browser. Cookies are stored encrypted with Windows data protection, tied to your user; that does not protect you from a virus running in your own session.
 
-SmartScreen, la protección de Microsoft contra sitios peligrosos, está activa y para eso puede consultar a Microsoft las direcciones que visitas.
+SmartScreen, Microsoft's protection against dangerous sites, is on, and for that it may check the addresses you visit with Microsoft.
 
-No automatiza nada: no es un bot ni oculta tu IP.
+It automates nothing: it is not a bot, and it does not hide your IP address.
 
-## Límites
+## Limits
 
-- Solo Windows, y por ahora la interfaz está solo en español.
-- El modo celular muestra la web móvil del sitio, no su app.
-- Al volver a una cuenta suspendida la página se recarga: lo escrito sin enviar se pierde y mientras tanto no recibe avisos.
-- Algunos sitios, como Google, pueden rechazar el inicio de sesión dentro de otra app.
+- Windows only, and for now the interface is only in Spanish.
+- Phone format shows the mobile website, not the app.
+- Going back to a suspended account reloads the page: unsent text is lost, and it gets no notifications in the meantime.
+- Some sites, such as Google, may refuse to sign you in inside another app.
 
-## Compilar
+## Build
 
-Necesitas [Rust](https://rustup.rs) 1.92 o posterior y las Build Tools de Visual Studio con C++.
+You need [Rust](https://rustup.rs) 1.92 or later and the Visual Studio Build Tools with C++.
 
 ```powershell
 cargo run --release
 ```
 
-Para cambiar el código o publicar una versión, lee [CONTRIBUTING.md](CONTRIBUTING.md).
+To change the code or publish a version, read [CONTRIBUTING.md](CONTRIBUTING.md) (in Spanish).
 
-## Licencia
+## License
 
-[MIT](LICENSE). La interfaz usa [Slint](https://slint.dev) bajo su licencia Royalty-free 2.0, que pide mostrar su atribución: está en Ajustes, no la quites. Los nombres y logos de los sitios pertenecen a sus dueños; Lente no está asociada con ellos.
+[MIT](LICENSE). The interface uses [Slint](https://slint.dev) under its Royalty-free License 2.0, which asks for its attribution to be shown: it is in the settings, do not remove it. The names and logos of the sites belong to their owners; Lente is not affiliated with them.

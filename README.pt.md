@@ -6,7 +6,7 @@
 
 Várias contas de qualquer site em uma só janela, cada uma com sua própria sessão.<br>Leve, feito em Rust, para Windows.
 
-[Español](README.md) · [English](README.en.md) · **Português**
+[English](README.md) · [Español](README.es.md) · **Português**
 
 <a href="https://github.com/chaska-dev/lente/releases/latest/download/Lente-Setup.exe"><img src="docs/baixar.svg" alt="Baixar para Windows"></a>
 
