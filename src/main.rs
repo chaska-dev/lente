@@ -10,6 +10,7 @@ mod config;
 mod language;
 mod picture;
 mod runtime;
+mod sight;
 mod split;
 mod update;
 

@@ -34,6 +34,7 @@ use crate::{
     },
     language::{self, Language, tr},
     picture::{self, Kind, Picture},
+    sight,
     split::{Division, EMPTY, MAX_PAGES, Rect, Split},
     ui::{
         AccountForm, DividerView, Drag, DropPlace, GroupForm, GroupItem, GroupMember,
@@ -54,6 +55,10 @@ const FOLDER_PHOTO: f32 = 16.0;
 /// How much larger the settings show the account of the example.
 const SAMPLE_ZOOM: f32 = 2.3;
 const SUSPEND_CHECK_INTERVAL: Duration = Duration::from_secs(10);
+/// Short, so the pages are back at once when the window is uncovered.
+const SIGHT_CHECK_INTERVAL: Duration = Duration::from_millis(250);
+/// How long the window must be out of sight, so switching windows quickly changes nothing.
+const REST_DELAY: Duration = Duration::from_secs(3);
 /// Width of the page in mobile mode, in logical pixels: a typical phone.
 const MOBILE_WIDTH: f32 = 412.0;
 /// The space between pages, and the bar above each when there are several. In logical pixels.
@@ -110,6 +115,8 @@ struct App {
     /// The accounts on screen.
     split: Split,
     drag: Option<PageDrag>,
+    /// Since when nobody can see the window.
+    unseen_since: Option<Instant>,
     photos: HashMap<i32, slint::Image>,
     photo_change: PhotoChange,
     /// The logos the sites have.
@@ -164,6 +171,7 @@ pub fn run(data_dir: PathBuf, config: Config) -> Result<Option<PathBuf>, Platfor
             last_urls: HashMap::new(),
             split: Split::default(),
             drag: None,
+            unseen_since: None,
             photos,
             photo_change: PhotoChange::Keep,
             logos,
@@ -195,6 +203,12 @@ pub fn run(data_dir: PathBuf, config: Config) -> Result<Option<PathBuf>, Platfor
     suspender.start(TimerMode::Repeated, SUSPEND_CHECK_INTERVAL, {
         let app = app.clone();
         move || app.borrow_mut().suspend_idle(Instant::now())
+    });
+
+    let watcher = Timer::default();
+    watcher.start(TimerMode::Repeated, SIGHT_CHECK_INTERVAL, {
+        let app = app.clone();
+        move || app.borrow_mut().rest_unseen(Instant::now())
     });
 
     let look_for_updates = {
@@ -311,6 +325,15 @@ fn connect(window: &MainWindow, app: &Rc<RefCell<App>>) {
             Timer::single_shot(Duration::ZERO, move || {
                 if let Some(app) = app.upgrade() {
                     app.borrow_mut().window_changed();
+                }
+            });
+        }
+        if let WindowEvent::Focused(true) = event {
+            let app = app.clone();
+            // Sooner than the next check.
+            Timer::single_shot(Duration::ZERO, move || {
+                if let Some(app) = app.upgrade() {
+                    app.borrow_mut().rest_unseen(Instant::now());
                 }
             });
         }
@@ -594,6 +617,25 @@ impl App {
             self.suspend(id);
         }
         self.show_page();
+    }
+
+    /// Lets the pages rest while the window is minimized or covered.
+    fn rest_unseen(&mut self, now: Instant) {
+        // With no pages on screen there is nothing to save.
+        if self.pages.values().all(|loaded| loaded.hidden_since.is_some()) {
+            return;
+        }
+        let window = self.window.window().with_winit_window(browser::handle).flatten();
+        if window.is_none_or(sight::is_in_sight) {
+            self.unseen_since = None;
+        } else {
+            self.unseen_since.get_or_insert(now);
+        }
+        let resting = self.unseen_since.is_some_and(|since| now - since >= REST_DELAY);
+        for loaded in self.pages.values().filter(|loaded| loaded.hidden_since.is_none()) {
+            // If it fails, it is tried again at the next check.
+            let _ = loaded.page.rest(resting);
+        }
     }
 
     fn suspend_idle(&mut self, now: Instant) {

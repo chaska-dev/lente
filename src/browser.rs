@@ -1,8 +1,11 @@
 //! One web view per loaded account. Everything specific to WebView2 lives here.
 
-use std::{path::Path, rc::Rc};
+use std::{cell::Cell, path::Path, rc::Rc};
 
-use slint::winit_030::winit::window::Window;
+use slint::winit_030::winit::{
+    raw_window_handle::{HasWindowHandle, RawWindowHandle},
+    window::Window,
+};
 use url::Url;
 use webview2_com::{
     FaviconChangedEventHandler, FocusChangedEventHandler, GetFaviconCompletedHandler,
@@ -69,7 +72,11 @@ pub struct PageOptions<'a> {
 }
 
 /// A loaded web page. Dropping it frees its memory; the session stays on disk.
-pub struct Page(WebView);
+pub struct Page {
+    view: WebView,
+    /// Whether it stopped drawing because nobody can see it.
+    resting: Cell<bool>,
+}
 
 impl Page {
     /// Opens a page with the cookies and storage of its profile.
@@ -98,7 +105,7 @@ impl Page {
         if mode == ViewMode::Mobile {
             builder = builder.with_user_agent(mobile_user_agent(&wry::webview_version()?));
         }
-        let page = Self(builder.build_as_child(window)?);
+        let page = Self { view: builder.build_as_child(window)?, resting: Cell::new(false) };
         page.round(placement)?;
         page.watch_logo(on_logo)?;
         page.watch_focus(on_focus)?;
@@ -107,14 +114,27 @@ impl Page {
 
     pub fn show(&self, placement: Placement) -> Result<(), Error> {
         self.place(placement)?;
-        self.0.set_memory_usage_level(MemoryUsageLevel::Normal)?;
-        self.0.set_visible(true)?;
+        self.view.set_memory_usage_level(MemoryUsageLevel::Normal)?;
+        self.view.set_visible(true)?;
+        self.resting.set(false);
+        Ok(())
+    }
+
+    /// Stops drawing the page while the window is out of sight, or starts again. The page stays
+    /// loaded, and sound goes on.
+    pub fn rest(&self, resting: bool) -> Result<(), Error> {
+        if self.resting.get() == resting {
+            return Ok(());
+        }
+        // The view itself is not hidden, so it does not lose the keyboard.
+        unsafe { self.view.controller().SetIsVisible(!resting)? };
+        self.resting.set(resting);
         Ok(())
     }
 
     /// Tells the site which colors the user prefers.
     pub fn set_dark(&self, dark: bool) -> Result<(), Error> {
-        Ok(self.0.set_theme(theme(dark))?)
+        Ok(self.view.set_theme(theme(dark))?)
     }
 
     fn watch_logo(&self, on_logo: impl Fn(Url, Vec<u8>) + 'static) -> Result<(), Error> {
@@ -140,7 +160,7 @@ impl Page {
         }));
         let mut token = 0;
         unsafe {
-            self.0
+            self.view
                 .webview()
                 .cast::<ICoreWebView2_15>()?
                 .add_FaviconChanged(&changed, &mut token)?;
@@ -154,26 +174,26 @@ impl Page {
             Ok(())
         }));
         let mut token = 0;
-        unsafe { self.0.controller().add_GotFocus(&focused, &mut token)? };
+        unsafe { self.view.controller().add_GotFocus(&focused, &mut token)? };
         Ok(())
     }
 
     /// Gives the keyboard to the page.
     pub fn focus(&self) -> Result<(), Error> {
-        Ok(self.0.focus()?)
+        Ok(self.view.focus()?)
     }
 
     pub fn hide(&self) -> Result<(), Error> {
         // Otherwise the hidden page keeps the keyboard and the forms get no input. Windows
         // also reports an error when nothing had the focus, and the page must hide anyway.
-        let _ = self.0.focus_parent();
-        self.0.set_visible(false)?;
-        self.0.set_memory_usage_level(MemoryUsageLevel::Low)?;
+        let _ = self.view.focus_parent();
+        self.view.set_visible(false)?;
+        self.view.set_memory_usage_level(MemoryUsageLevel::Low)?;
         Ok(())
     }
 
     pub fn place(&self, placement: Placement) -> Result<(), Error> {
-        self.0.set_bounds(placement.area.into())?;
+        self.view.set_bounds(placement.area.into())?;
         self.round(placement)
     }
 
@@ -184,7 +204,7 @@ impl Page {
         let (right, bottom) = (area.width as i32 + 1, area.height as i32 + 1);
         unsafe {
             let mut container = HWND::default();
-            self.0.controller().ParentWindow(&mut container)?;
+            self.view.controller().ParentWindow(&mut container)?;
             let shape = CreateRoundRectRgn(0, top, right, bottom, radius * 2, radius * 2);
             // Windows owns the region from here on, unless the call fails.
             if SetWindowRgn(container, Some(shape), true) == 0 {
@@ -203,26 +223,26 @@ impl Page {
     /// Keeps menus and drop-down lists next to the page when the window moves.
     pub fn window_moved(&self) {
         // Cosmetic: at worst an open menu is misplaced.
-        let _ = unsafe { self.0.controller().NotifyParentWindowPositionChanged() };
+        let _ = unsafe { self.view.controller().NotifyParentWindowPositionChanged() };
     }
 
     pub fn url(&self) -> Option<Url> {
-        let url = Url::parse(&self.0.url().ok()?).ok()?;
+        let url = Url::parse(&self.view.url().ok()?).ok()?;
         matches!(url.scheme(), "http" | "https").then_some(url)
     }
 
     pub fn back(&self) -> Result<(), Error> {
-        Ok(self.0.go_back()?)
+        Ok(self.view.go_back()?)
     }
 
     pub fn reload(&self) -> Result<(), Error> {
-        Ok(self.0.reload()?)
+        Ok(self.view.reload()?)
     }
 
     pub fn is_playing_audio(&self) -> bool {
         let query = || unsafe {
             let mut playing = BOOL::default();
-            self.0.webview().cast::<ICoreWebView2_8>()?.IsDocumentPlayingAudio(&mut playing)?;
+            self.view.webview().cast::<ICoreWebView2_8>()?.IsDocumentPlayingAudio(&mut playing)?;
             windows::core::Result::Ok(playing.as_bool())
         };
         query().unwrap_or(false)
@@ -231,7 +251,7 @@ impl Page {
     /// Deletes every cookie and file of the profile. Closes the page.
     pub fn delete_profile(self) -> Result<(), Error> {
         unsafe {
-            self.0
+            self.view
                 .webview()
                 .cast::<ICoreWebView2_13>()?
                 .Profile()?
@@ -239,6 +259,14 @@ impl Page {
                 .Delete()?;
         }
         Ok(())
+    }
+}
+
+/// How Windows knows the window.
+pub fn handle(window: &Window) -> Option<HWND> {
+    match window.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(handle) => Some(HWND(handle.hwnd.get() as *mut _)),
+        _ => None,
     }
 }
 

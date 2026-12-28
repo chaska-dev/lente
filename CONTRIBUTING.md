@@ -98,6 +98,7 @@ Lente is one Rust program. [Slint](https://slint.dev) draws the window, and WebV
 | `src/app.rs` | Joins the window, the accounts, and their pages; decides what to suspend |
 | `src/split.rs` | How the window is divided among several pages |
 | `src/browser.rs` | Everything specific to WebView2 |
+| `src/sight.rs` | Whether the window can be seen, so the pages rest when it cannot |
 | `src/config.rs` | Accounts, settings, and how they are saved |
 | `src/picture.rs` | Account pictures and site logos |
 | `src/language.rs` | The language of the interface |
