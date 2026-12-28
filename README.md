@@ -76,7 +76,7 @@ You need [Rust](https://rustup.rs) 1.92 or later and the Visual Studio Build Too
 cargo run --release
 ```
 
-To change the code or publish a version, read [CONTRIBUTING.md](CONTRIBUTING.md) (in Spanish).
+Want to help? Read [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

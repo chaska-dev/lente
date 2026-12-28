@@ -76,7 +76,7 @@ Necesitas [Rust](https://rustup.rs) 1.92 o posterior y las Build Tools de Visual
 cargo run --release
 ```
 
-Para cambiar el código o publicar una versión, lee [CONTRIBUTING.md](CONTRIBUTING.md).
+¿Quieres ayudar? Lee [CONTRIBUTING.md](CONTRIBUTING.md) (en inglés).
 
 ## Licencia
 

@@ -76,7 +76,7 @@ Você precisa do [Rust](https://rustup.rs) 1.92 ou posterior e das Build Tools d
 cargo run --release
 ```
 
-Para mudar o código ou publicar uma versão, leia o [CONTRIBUTING.md](CONTRIBUTING.md) (em espanhol).
+Quer ajudar? Leia o [CONTRIBUTING.md](CONTRIBUTING.md) (em inglês).
 
 ## Licença
 
