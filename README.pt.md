@@ -21,7 +21,7 @@ Grátis e de código aberto · Windows 10 e 11 de 64 bits · [Todas as versões]
 - **Sessões separadas.** Várias contas do mesmo site, sem sair de uma para entrar em outra. Você entra uma vez em cada uma.
 - **Até quatro ao mesmo tempo.** Arraste uma conta sobre a página e as outras abrem espaço onde você a levar.
 - **Formato PC ou celular** para cada conta, sem emulador.
-- **Leve.** O app usa cerca de 13 MB de memória, mais o que cada página precisar. As contas que você não está vendo são suspensas após 5 minutos e mantêm a sessão; você escolhe o tempo.
+- **Leve.** O app usa cerca de 13 MB de memória, mais o que cada página precisar. As contas que você não está vendo são suspensas após 5 minutos e mantêm a sessão; você escolhe o tempo. Só voltam a carregar quando você aperta Iniciar.
 - **Som de cada conta.** Silencie ou mude o volume, e veja quais estão tocando.
 - **Lista do seu jeito.** Pastas coloridas, separadores, foto própria e o logo do site no canto que preferir.
 - **Tema claro ou escuro**, ou o mesmo do Windows.

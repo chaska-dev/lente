@@ -21,7 +21,7 @@ Free and open source · 64-bit Windows 10 and 11 · [All versions](https://githu
 - **Separate sessions.** Several accounts of the same site, without signing out of one to use another. You sign in once to each.
 - **Up to four at once.** Drag an account over the page and the others make room wherever you take it.
 - **Desktop or phone format** for each account, with no emulator.
-- **Lightweight.** The app uses about 13 MB of memory, plus what each page needs. Accounts you are not looking at are suspended after 5 minutes and stay signed in; you choose the time.
+- **Lightweight.** The app uses about 13 MB of memory, plus what each page needs. Accounts you are not looking at are suspended after 5 minutes and stay signed in; you choose the time. They load again only when you press Start.
 - **Sound for each account.** Mute it or set its volume, and see which ones are playing.
 - **A list your way.** Colored folders, separators, your own pictures, and the logo of the site in the corner you prefer.
 - **Light or dark theme**, or the one Windows uses.
