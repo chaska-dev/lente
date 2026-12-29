@@ -132,7 +132,7 @@ impl Page {
             .with_new_window_req_handler(|url, _| {
                 if is_allowed(&url) { NewWindowResponse::Allow } else { NewWindowResponse::Deny }
             });
-        if mode == ViewMode::Mobile {
+        if mode == ViewMode::Mobile && works_on_phones(url) {
             builder = builder.with_user_agent(mobile_user_agent(&wry::webview_version()?));
         }
         let page = Self {
@@ -400,6 +400,11 @@ fn is_allowed(url: &str) -> bool {
     Url::parse(url).is_ok_and(|url| matches!(url.scheme(), "http" | "https" | "about" | "blob"))
 }
 
+/// WhatsApp Web sends phones to a page that asks for a computer, so there only the width changes.
+pub fn works_on_phones(url: &str) -> bool {
+    !Url::parse(url).is_ok_and(|url| url.host_str() == Some("web.whatsapp.com"))
+}
+
 /// The user agent Chrome sends on Android, with the engine's real version.
 fn mobile_user_agent(webview_version: &str) -> String {
     let major = webview_version.split('.').next().unwrap_or_default();
@@ -421,6 +426,12 @@ mod tests {
         for url in ["file:///C:/a.txt", "ms-settings:privacy", "javascript:alert(1)", ""] {
             assert!(!is_allowed(url), "{url}");
         }
+    }
+
+    #[test]
+    fn whatsapp_web_does_not_work_on_phones() {
+        assert!(!works_on_phones("https://web.whatsapp.com/"));
+        assert!(works_on_phones("https://www.instagram.com/"));
     }
 
     #[test]

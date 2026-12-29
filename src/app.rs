@@ -63,6 +63,8 @@ const REST_DELAY: Duration = Duration::from_secs(3);
 const MODE_DELAY: Duration = Duration::from_millis(200);
 /// Width of the page in mobile mode, in logical pixels: a typical phone.
 const MOBILE_WIDTH: f32 = 412.0;
+/// The same for sites that do not work on phones, which do not fit in less.
+const NARROW_WIDTH: f32 = 620.0;
 /// The space between pages, and the bar above each when there are several. In logical pixels.
 const PAGE_GAP: f32 = 8.0;
 const PAGE_BAR: f32 = 32.0;
@@ -504,7 +506,7 @@ impl App {
 
     fn open(&mut self, id: i32, rect: Rect) -> Result<(), Box<dyn std::error::Error>> {
         let Some(account) = self.config.get(id) else { return Ok(()) };
-        let placement = self.placement(rect, account.mode);
+        let placement = self.placement(rect, account);
         if let Some(loaded) = self.pages.get_mut(&id) {
             loaded.page.show(placement)?;
             loaded.hidden_since = None;
@@ -749,6 +751,17 @@ impl App {
         });
     }
 
+    /// Sites can send a format to an address of its own, such as a login or a notice. The other
+    /// format must not open there.
+    fn suspend_for_mode(&mut self, id: i32) {
+        self.suspend(id);
+        if let (Some(account), Some(last)) = (self.config.get(id), self.last_urls.get(&id))
+            && !is_one_site(last, &account.url)
+        {
+            self.last_urls.remove(&id);
+        }
+    }
+
     /// The user agent is fixed when a page is created, so the page is opened again.
     fn apply_mode(&mut self, id: i32) {
         // The account can be gone by now, or back in the mode it had.
@@ -756,7 +769,7 @@ impl App {
         if self.pages.get(&id).is_some_and(|loaded| loaded.mode == mode) {
             return;
         }
-        self.suspend(id);
+        self.suspend_for_mode(id);
         let on_screen = self.window.get_panel() == Panel::Page && self.split.contains(id);
         if on_screen && self.drag.is_none() {
             self.show_page();
@@ -933,7 +946,7 @@ impl App {
             Some(old) => {
                 let url_changed = old.url != draft.url;
                 if url_changed || old.mode != draft.mode {
-                    self.suspend(form.id);
+                    self.suspend_for_mode(form.id);
                 }
                 if url_changed {
                     self.last_urls.remove(&form.id);
@@ -1419,7 +1432,7 @@ impl App {
 
     /// The logo of the account's site: the one Lente brings, or the one the page gave.
     fn site_logo(&self, account: &Account) -> Option<slint::Image> {
-        let known = self.known_sites.iter().find(|(url, _)| is_known_site(&account.url, url));
+        let known = self.known_sites.iter().find(|(url, _)| is_one_site(&account.url, url));
         known
             .map(|(_, logo)| logo)
             .or_else(|| self.logos.get(&account.id).map(|logo| &logo.image))
@@ -1479,7 +1492,7 @@ impl App {
             let (Some(account), Some(loaded)) = (self.config.get(*id), self.pages.get(id)) else {
                 continue;
             };
-            if let Err(error) = loaded.page.place(self.placement(rect, account.mode)) {
+            if let Err(error) = loaded.page.place(self.placement(rect, account)) {
                 self.window.set_error(error.to_string().into());
             }
             loaded.page.window_moved();
@@ -1548,7 +1561,12 @@ impl App {
         [x, y, right - x, bottom - y]
     }
 
-    fn placement(&self, rect: Rect, mode: ViewMode) -> Placement {
+    fn placement(&self, rect: Rect, account: &Account) -> Placement {
+        let max_width = match account.mode {
+            ViewMode::Desktop => f32::INFINITY,
+            ViewMode::Mobile if browser::works_on_phones(account.url.as_str()) => MOBILE_WIDTH,
+            ViewMode::Mobile => NARROW_WIDTH,
+        };
         let window = &self.window;
         let scale = window.window().scale_factor();
         let [x, y, width, height] = self.pane_area(rect);
@@ -1557,10 +1575,10 @@ impl App {
         let several = self.split.pages.len() > 1;
         let (area, radius) = if several {
             let (width, height) = (width - 2.0 * PAGE_FRAME, height - PAGE_BAR - PAGE_FRAME);
-            let area = page_area(x + PAGE_FRAME, y + PAGE_BAR, width, height, scale, mode);
+            let area = page_area(x + PAGE_FRAME, y + PAGE_BAR, width, height, scale, max_width);
             (area, radius - PAGE_FRAME)
         } else {
-            (page_area(x, y, width, height, scale, mode), radius)
+            (page_area(x, y, width, height, scale, max_width), radius)
         };
         Placement { area, radius: (radius * scale).round() as i32, square_top: several }
     }
@@ -1594,9 +1612,9 @@ fn is_same_site(a: &Url, b: &Url) -> bool {
     a == b || a.ends_with(&format!(".{b}")) || b.ends_with(&format!(".{a}"))
 }
 
-/// Whether an account is of a site Lente knows. Other subdomains, such as "studio.youtube.com", can
-/// have their own logo.
-fn is_known_site(url: &Url, known: &Url) -> bool {
+/// Whether both are the same site, for phones or not. Other subdomains, such as "studio.youtube.com",
+/// are another one.
+fn is_one_site(url: &Url, known: &Url) -> bool {
     let host = |url: &Url| {
         let host = url.host_str().unwrap_or_default().to_owned();
         ["www.", "web.", "m."]
@@ -1625,12 +1643,9 @@ fn is_idle(hidden_since: Option<Instant>, now: Instant, minutes: u32) -> bool {
     minutes > 0 && hidden_since.is_some_and(|since| now.duration_since(since) >= limit)
 }
 
-/// Converts the free space of the window to physical pixels. Mobile pages are a centered column.
-fn page_area(x: f32, y: f32, width: f32, height: f32, scale: f32, mode: ViewMode) -> Area {
-    let page_width = match mode {
-        ViewMode::Desktop => width,
-        ViewMode::Mobile => width.min(MOBILE_WIDTH),
-    };
+/// Converts the free space of the window to physical pixels. Narrower pages are a centered column.
+fn page_area(x: f32, y: f32, width: f32, height: f32, scale: f32, max_width: f32) -> Area {
+    let page_width = width.min(max_width);
     physical_area(x + (width - page_width) / 2.0, y, page_width, height, scale)
 }
 
@@ -1650,7 +1665,7 @@ mod tests {
 
     #[test]
     fn recognizes_the_sites_it_has_logos_for() {
-        let is_known = |a, b| is_known_site(&Url::parse(a).unwrap(), &Url::parse(b).unwrap());
+        let is_known = |a, b| is_one_site(&Url::parse(a).unwrap(), &Url::parse(b).unwrap());
         assert!(is_known("https://instagram.com/tienda", "https://www.instagram.com/"));
         assert!(is_known("https://m.facebook.com/", "https://www.facebook.com/"));
         assert!(!is_known("https://studio.youtube.com/", "https://www.youtube.com/"));
@@ -1686,15 +1701,15 @@ mod tests {
 
     #[test]
     fn desktop_page_fills_the_space() {
-        let area = page_area(200.0, 48.0, 1000.0, 700.0, 1.5, ViewMode::Desktop);
+        let area = page_area(200.0, 48.0, 1000.0, 700.0, 1.5, f32::INFINITY);
         assert_eq!(area, Area { x: 300, y: 72, width: 1500, height: 1050 });
     }
 
     #[test]
     fn mobile_page_is_centered_and_never_wider_than_the_space() {
-        let area = page_area(200.0, 0.0, 1012.0, 700.0, 1.0, ViewMode::Mobile);
+        let area = page_area(200.0, 0.0, 1012.0, 700.0, 1.0, MOBILE_WIDTH);
         assert_eq!(area, Area { x: 500, y: 0, width: 412, height: 700 });
-        let narrow = page_area(200.0, 0.0, 300.0, 700.0, 1.0, ViewMode::Mobile);
+        let narrow = page_area(200.0, 0.0, 300.0, 700.0, 1.0, MOBILE_WIDTH);
         assert_eq!((narrow.x, narrow.width), (200, 300));
     }
 }
