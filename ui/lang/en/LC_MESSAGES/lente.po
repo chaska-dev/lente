@@ -371,3 +371,18 @@ msgstr "{} installs when you restart. Your accounts and sessions are kept."
 
 msgid "Tus datos están en: {}"
 msgstr "Your data is in: {}"
+
+msgid "Silenciar {}"
+msgstr "Mute {}"
+
+msgid "Activar el sonido de {}"
+msgstr "Unmute {}"
+
+msgid "Silenciar"
+msgstr "Mute"
+
+msgid "Activar el sonido"
+msgstr "Unmute"
+
+msgid "Volumen"
+msgstr "Volume"

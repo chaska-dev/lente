@@ -1,6 +1,10 @@
 //! One web view per loaded account. Everything specific to WebView2 lives here.
 
-use std::{cell::Cell, path::Path, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    path::Path,
+    rc::Rc,
+};
 
 use slint::winit_030::winit::{
     raw_window_handle::{HasWindowHandle, RawWindowHandle},
@@ -8,10 +12,12 @@ use slint::winit_030::winit::{
 };
 use url::Url;
 use webview2_com::{
-    FaviconChangedEventHandler, FocusChangedEventHandler, GetFaviconCompletedHandler,
+    AddScriptToExecuteOnDocumentCreatedCompletedHandler, FaviconChangedEventHandler,
+    FocusChangedEventHandler, GetFaviconCompletedHandler,
+    IsDocumentPlayingAudioChangedEventHandler,
     Microsoft::Web::WebView2::Win32::{
-        COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG, ICoreWebView2_8, ICoreWebView2_13, ICoreWebView2_15,
-        ICoreWebView2Profile8,
+        COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG, ICoreWebView2, ICoreWebView2_8, ICoreWebView2_13,
+        ICoreWebView2_15, ICoreWebView2Profile8,
     },
     take_pwstr,
 };
@@ -21,7 +27,7 @@ use windows::{
         Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn},
         System::Com::IStream,
     },
-    core::{BOOL, Interface, PWSTR},
+    core::{BOOL, HSTRING, Interface, PWSTR},
 };
 use wry::{
     MemoryUsageLevel, NewWindowResponse, Rect, Theme, WebContext, WebView, WebViewBuilder,
@@ -29,7 +35,10 @@ use wry::{
     dpi::{PhysicalPosition, PhysicalSize},
 };
 
-use crate::{config::ViewMode, language::tr};
+use crate::{
+    config::{Sound, ViewMode},
+    language::tr,
+};
 
 type Error = Box<dyn std::error::Error>;
 
@@ -69,6 +78,31 @@ pub struct PageOptions<'a> {
     pub mode: ViewMode,
     pub placement: Placement,
     pub dark: bool,
+    pub sound: Sound,
+}
+
+/// What a page tells while it is loaded. Any of these can run while another page is opened.
+pub struct PageEvents {
+    /// Gets the address of the page and the PNG logo of its site.
+    pub on_logo: Box<dyn Fn(Url, Vec<u8>)>,
+    /// The user clicked on the page.
+    pub on_focus: Box<dyn Fn()>,
+    /// The page started or stopped playing sound.
+    pub on_sound: Box<dyn Fn()>,
+}
+
+impl PageEvents {
+    pub fn ignored() -> Self {
+        Self { on_logo: Box::new(|_, _| {}), on_focus: Box::new(|| {}), on_sound: Box::new(|| {}) }
+    }
+}
+
+/// The script that gives a page its volume from the start.
+#[derive(Default)]
+struct VolumeScript {
+    volume: u8,
+    /// How WebView2 calls it, once it is in place.
+    id: Option<String>,
 }
 
 /// A loaded web page. Dropping it frees its memory; the session stays on disk.
@@ -76,26 +110,22 @@ pub struct Page {
     view: WebView,
     /// Whether it stopped drawing because nobody can see it.
     resting: Cell<bool>,
+    volume: Rc<RefCell<VolumeScript>>,
 }
 
 impl Page {
     /// Opens a page with the cookies and storage of its profile.
-    ///
-    /// `on_logo` gets the address of the page and the PNG logo of its site. It can run while
-    /// another page is being opened. So can `on_focus`, called when the user clicks on the page.
     pub fn open(
         window: &Window,
         context: &mut WebContext,
         options: PageOptions,
-        on_logo: impl Fn(Url, Vec<u8>) + 'static,
-        on_focus: impl Fn() + 'static,
+        events: PageEvents,
     ) -> Result<Self, Error> {
-        let PageOptions { profile, url, mode, placement, dark } = options;
+        let PageOptions { profile, url, mode, placement, dark, sound } = options;
         let mut builder = WebViewBuilder::new_with_web_context(context)
             .with_profile_name(profile)
             .with_theme(theme(dark))
             .with_additional_browser_args(ENGINE_ARGUMENTS)
-            .with_url(url)
             .with_bounds(placement.area.into())
             .with_navigation_handler(|url| is_allowed(&url))
             // The popup keeps the profile of its opener, so "log in with…" windows work.
@@ -105,10 +135,19 @@ impl Page {
         if mode == ViewMode::Mobile {
             builder = builder.with_user_agent(mobile_user_agent(&wry::webview_version()?));
         }
-        let page = Self { view: builder.build_as_child(window)?, resting: Cell::new(false) };
+        let page = Self {
+            view: builder.build_as_child(window)?,
+            resting: Cell::new(false),
+            volume: Rc::default(),
+        };
         page.round(placement)?;
-        page.watch_logo(on_logo)?;
-        page.watch_focus(on_focus)?;
+        page.watch_logo(events.on_logo)?;
+        page.watch_focus(events.on_focus)?;
+        page.watch_sound(events.on_sound)?;
+        unsafe { page.view.webview().cast::<ICoreWebView2_8>()?.SetIsMuted(sound.muted)? };
+        // The site opens once its volume is in place, or it could start too loud.
+        let (webview, url) = (page.view.webview(), HSTRING::from(url));
+        page.put_volume_script(sound.volume, move || unsafe { webview.Navigate(&url) })?;
         Ok(page)
     }
 
@@ -175,6 +214,62 @@ impl Page {
         }));
         let mut token = 0;
         unsafe { self.view.controller().add_GotFocus(&focused, &mut token)? };
+        Ok(())
+    }
+
+    fn watch_sound(&self, on_sound: impl Fn() + 'static) -> Result<(), Error> {
+        let changed = IsDocumentPlayingAudioChangedEventHandler::create(Box::new(move |_, _| {
+            on_sound();
+            Ok(())
+        }));
+        let mut token = 0;
+        unsafe {
+            self.view
+                .webview()
+                .cast::<ICoreWebView2_8>()?
+                .add_IsDocumentPlayingAudioChanged(&changed, &mut token)?;
+        }
+        Ok(())
+    }
+
+    pub fn set_sound(&self, sound: Sound) -> Result<(), Error> {
+        unsafe { self.view.webview().cast::<ICoreWebView2_8>()?.SetIsMuted(sound.muted)? };
+        if self.volume.borrow().volume == sound.volume {
+            return Ok(());
+        }
+        let volume = f64::from(sound.volume) / 100.0;
+        self.view.evaluate_script(&format!("postMessage([\"lente-volume\", {volume}], \"*\")"))?;
+        // For the next pages of the site.
+        self.put_volume_script(sound.volume, || Ok(()))
+    }
+
+    /// Replaces the script that gives the volume, and calls `done` when it is in place.
+    fn put_volume_script(
+        &self,
+        volume: u8,
+        done: impl FnOnce() -> windows::core::Result<()> + 'static,
+    ) -> Result<(), Error> {
+        let webview = self.view.webview();
+        self.volume.borrow_mut().volume = volume;
+        let current = self.volume.clone();
+        let added = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new({
+            let webview = webview.clone();
+            move |result, id| {
+                result?;
+                // While the volume moves, several scripts are on their way. The last one stays.
+                let old = if current.borrow().volume == volume {
+                    current.borrow_mut().id.replace(id)
+                } else {
+                    Some(id)
+                };
+                if let Some(old) = old {
+                    remove_script(&webview, &old)?;
+                }
+                done()
+            }
+        }));
+        let script = HSTRING::from(volume_script(volume));
+        unsafe { webview.AddScriptToExecuteOnDocumentCreated(&script, &added)? };
         Ok(())
     }
 
@@ -272,6 +367,14 @@ pub fn handle(window: &Window) -> Option<HWND> {
 
 pub fn context(data_dir: &Path) -> WebContext {
     WebContext::new(Some(data_dir.join("browser")))
+}
+
+fn volume_script(volume: u8) -> String {
+    format!("({})({})", include_str!("volume.js"), f64::from(volume) / 100.0)
+}
+
+fn remove_script(webview: &ICoreWebView2, id: &str) -> windows::core::Result<()> {
+    unsafe { webview.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(id)) }
 }
 
 fn theme(dark: bool) -> Theme {

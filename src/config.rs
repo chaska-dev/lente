@@ -13,6 +13,7 @@ use crate::language::{Language, tr};
 
 const FILE_NAME: &str = "config.json";
 const DEFAULT_SUSPEND_MINUTES: u32 = 5;
+const FULL_VOLUME: u8 = 100;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -122,6 +123,44 @@ pub enum Row<'a> {
     },
 }
 
+/// How an account is heard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sound {
+    pub muted: bool,
+    /// From 0 to 100, the volume the site plays at.
+    pub volume: u8,
+}
+
+impl Default for Sound {
+    fn default() -> Self {
+        Self { muted: false, volume: FULL_VOLUME }
+    }
+}
+
+impl Sound {
+    pub fn is_silent(self) -> bool {
+        self.muted || self.volume == 0
+    }
+
+    /// Mutes, or makes sure that it is heard again.
+    pub fn toggle(&mut self) {
+        if self.is_silent() {
+            self.muted = false;
+            if self.volume == 0 {
+                self.volume = FULL_VOLUME;
+            }
+        } else {
+            self.muted = true;
+        }
+    }
+
+    /// Whoever moves the volume wants to hear it.
+    pub fn set_volume(&mut self, volume: u8) {
+        *self = Self { muted: false, volume: volume.min(FULL_VOLUME) };
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Account {
     pub id: i32,
@@ -137,6 +176,8 @@ pub struct Account {
     pub group: Option<i32>,
     #[serde(default)]
     pub logo: LogoSource,
+    #[serde(default)]
+    pub sound: Sound,
 }
 
 /// What the user can edit in an account.
@@ -262,7 +303,8 @@ impl Config {
     pub fn add(&mut self, draft: AccountDraft) -> i32 {
         let id = self.new_id();
         let AccountDraft { name, url, mode, keep_active, group, logo } = draft;
-        self.accounts.push(Account { id, name, url, mode, keep_active, group, logo });
+        let sound = Sound::default();
+        self.accounts.push(Account { id, name, url, mode, keep_active, group, logo, sound });
         self.repair_order();
         id
     }
@@ -281,7 +323,8 @@ impl Config {
     pub fn update(&mut self, id: i32, draft: AccountDraft) {
         if let Some(account) = self.accounts.iter_mut().find(|a| a.id == id) {
             let AccountDraft { name, url, mode, keep_active, group, logo } = draft;
-            *account = Account { id, name, url, mode, keep_active, group, logo };
+            let sound = account.sound;
+            *account = Account { id, name, url, mode, keep_active, group, logo, sound };
             self.repair_order();
         }
     }
@@ -293,6 +336,10 @@ impl Config {
 
     pub fn get(&self, id: i32) -> Option<&Account> {
         self.accounts.iter().find(|a| a.id == id)
+    }
+
+    pub fn sound_mut(&mut self, id: i32) -> Option<&mut Sound> {
+        self.accounts.iter_mut().find(|a| a.id == id).map(|a| &mut a.sound)
     }
 
     pub fn group(&self, id: i32) -> Option<&Group> {
@@ -551,12 +598,32 @@ mod tests {
     }
 
     #[test]
-    fn update_keeps_the_id() {
+    fn update_keeps_the_id_and_the_sound() {
         let mut config = Config::default();
         let id = config.add(draft("A"));
+        config.sound_mut(id).unwrap().set_volume(30);
         config.update(id, draft("B"));
+        assert_eq!(config.get(id).unwrap().sound, Sound { muted: false, volume: 30 });
         assert_eq!(config.get(id).unwrap().name, "B");
         assert_eq!(config.accounts.len(), 1);
+    }
+
+    #[test]
+    fn muting_keeps_the_volume() {
+        let mut sound = Sound::default();
+        sound.set_volume(30);
+        sound.toggle();
+        assert_eq!(sound, Sound { muted: true, volume: 30 });
+        sound.toggle();
+        assert_eq!(sound, Sound { muted: false, volume: 30 });
+        sound.toggle();
+        sound.set_volume(200);
+        assert_eq!(sound, Sound::default());
+        // Without a volume there is nothing to return to.
+        sound.set_volume(0);
+        assert!(sound.is_silent());
+        sound.toggle();
+        assert_eq!(sound, Sound::default());
     }
 
     #[test]
@@ -567,6 +634,7 @@ mod tests {
         fs::write(dir.path().join(FILE_NAME), old).unwrap();
         let config = Config::load(dir.path()).unwrap();
         assert_eq!(config.accounts[0].group, None);
+        assert_eq!(config.accounts[0].sound, Sound::default());
         assert_eq!(
             (config.theme, config.language, config.site_logo),
             (Theme::System, Language::System, SiteLogo::BottomRight)

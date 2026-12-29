@@ -27,10 +27,10 @@ use url::Url;
 use wry::WebContext;
 
 use crate::{
-    browser::{self, Area, Page, PageOptions, Placement},
+    browser::{self, Area, Page, PageEvents, PageOptions, Placement},
     config::{
         Account, AccountDraft, Config, GroupColor, GroupStyle, LogoSource, Place, Row, SiteLogo,
-        Theme, ViewMode, parse_url,
+        Sound, Theme, ViewMode, parse_url,
     },
     language::{self, Language, tr},
     picture::{self, Kind, Picture},
@@ -251,6 +251,9 @@ fn connect(window: &MainWindow, app: &Rc<RefCell<App>>) {
     on!(on_reload, reload);
     on!(on_suspend, suspend_selected);
     on!(on_set_mobile, set_mobile, mobile);
+    on!(on_toggle_sound, toggle_sound, id);
+    on!(on_set_volume, set_volume, volume);
+    on!(on_save_volume, save);
     on!(on_add_account, add_account);
     on!(on_edit_account, edit_account);
     on!(on_save_account, save_account, form);
@@ -509,7 +512,8 @@ impl App {
         }
         let url = self.last_urls.get(&id).unwrap_or(&account.url).as_str();
         let (profile, mode, dark) = (account.profile(), account.mode, self.dark);
-        let options = PageOptions { profile: &profile, url, mode, placement, dark };
+        let sound = account.sound;
+        let options = PageOptions { profile: &profile, url, mode, placement, dark, sound };
         let this = self.this.clone();
         let on_logo = move |address, png: Vec<u8>| {
             let this = this.clone();
@@ -529,12 +533,24 @@ impl App {
                 }
             });
         };
+        let this = self.this.clone();
+        let on_sound = move || {
+            let this = this.clone();
+            Timer::single_shot(Duration::ZERO, move || {
+                if let Some(app) = this.upgrade() {
+                    app.borrow().refresh_list();
+                }
+            });
+        };
+        let events = PageEvents {
+            on_logo: Box::new(on_logo),
+            on_focus: Box::new(on_focus),
+            on_sound: Box::new(on_sound),
+        };
         let page = self
             .window
             .window()
-            .with_winit_window(|window| {
-                Page::open(window, &mut self.context, options, on_logo, on_focus)
-            })
+            .with_winit_window(|window| Page::open(window, &mut self.context, options, events))
             .ok_or(tr([
                 "la ventana todavía no está lista",
                 "the window is not ready yet",
@@ -687,6 +703,32 @@ impl App {
         {
             self.window.set_error(error.to_string().into());
         }
+    }
+
+    fn toggle_sound(&mut self, id: i32) {
+        if let Some(sound) = self.config.sound_mut(id) {
+            sound.toggle();
+            self.apply_sound(id);
+            self.save();
+        }
+    }
+
+    /// Follows the volume control, which asks to save when it is released.
+    fn set_volume(&mut self, volume: i32) {
+        let Some(id) = self.selected() else { return };
+        if let Some(sound) = self.config.sound_mut(id) {
+            sound.set_volume(volume.clamp(0, 100) as u8);
+            self.apply_sound(id);
+        }
+    }
+
+    fn apply_sound(&mut self, id: i32) {
+        if let (Some(account), Some(loaded)) = (self.config.get(id), self.pages.get(&id))
+            && let Err(error) = loaded.page.set_sound(account.sound)
+        {
+            self.window.set_error(error.to_string().into());
+        }
+        self.refresh_list();
     }
 
     fn set_mobile(&mut self, mobile: bool) {
@@ -962,8 +1004,9 @@ impl App {
                         mode: ViewMode::Desktop,
                         placement: Placement::default(),
                         dark: self.dark,
+                        sound: Sound::default(),
                     };
-                    Page::open(window, &mut self.context, options, |_, _| {}, || {})
+                    Page::open(window, &mut self.context, options, PageEvents::ignored())
                 })
                 .ok_or(tr([
                     "la ventana todavía no está lista",
@@ -1326,6 +1369,9 @@ impl App {
         self.window.set_selected(selected.map_or(0, |a| a.id));
         self.window.set_selected_name(selected.map_or("", |a| a.name.as_str()).into());
         self.window.set_selected_mobile(selected.is_some_and(|a| a.mode == ViewMode::Mobile));
+        let sound = selected.map(|a| a.sound).unwrap_or_default();
+        self.window.set_selected_volume(sound.volume.into());
+        self.window.set_selected_silent(sound.is_silent());
     }
 
     fn list_row(&self, row: Row) -> ListRow {
@@ -1353,6 +1399,7 @@ impl App {
                 open: !group.closed,
                 color: group.color as i32,
                 last: group.closed || members.is_empty(),
+                sounding: group.closed && members.iter().any(|account| self.is_sounding(account)),
                 holds_selected: members.iter().any(|account| self.selected() == Some(account.id)),
                 minis: model(members.iter().take(FOLDER_PREVIEW).map(|account| {
                     Mini {
@@ -1388,6 +1435,11 @@ impl App {
         self.account_row_at(account, 1.0)
     }
 
+    fn is_sounding(&self, account: &Account) -> bool {
+        !account.sound.is_silent()
+            && self.pages.get(&account.id).is_some_and(|loaded| loaded.page.is_playing_audio())
+    }
+
     /// The account as the list shows it, with pictures for `zoom` times its size there.
     fn account_row_at(&self, account: &Account, zoom: f32) -> ListRow {
         let logo = match account.logo {
@@ -1403,6 +1455,8 @@ impl App {
             initials: initials(&account.name).into(),
             loaded: self.pages.contains_key(&account.id),
             on_screen: self.split.contains(account.id),
+            sounding: self.is_sounding(account),
+            silent: account.sound.is_silent(),
             photo: photo.map(|p| self.shown_at(p, LIST_PHOTO * zoom)).unwrap_or_default(),
             has_photo: photo.is_some(),
             has_logo: logo.is_some(),

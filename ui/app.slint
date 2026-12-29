@@ -21,6 +21,10 @@ export struct ListRow {
     initials: string,
     loaded: bool,
     on-screen: bool,
+    // It can be heard now. For a closed folder, one of its accounts.
+    sounding: bool,
+    // Muted, or with the volume at zero.
+    silent: bool,
     photo: image,
     has-photo: bool,
     logo: image,
@@ -183,6 +187,9 @@ global Icons {
     out property <string> desktop: "\u{e7f4}";
     out property <string> phone: "\u{e8ea}";
     out property <string> suspend: "\u{e708}";
+    out property <string> silent: "\u{e74f}";
+    // From low to high.
+    out property <[string]> volumes: ["\u{e993}", "\u{e994}", "\u{e995}"];
     out property <string> globe: "\u{e774}";
     out property <string> minimize: "\u{e921}";
     out property <string> maximize: "\u{e922}";
@@ -320,6 +327,7 @@ component IconButton inherits Pressable {
     // A ChoiceMark is behind the button.
     in property <bool> chosen;
     in property <bool> small;
+    in property <length> icon-size: small ? 9px : 15px;
 
     width: small ? 26px : 34px;
     height: self.width;
@@ -328,7 +336,7 @@ component IconButton inherits Pressable {
     Text {
         text: root.icon;
         font-family: Icons.font;
-        font-size: small ? 9px : 15px;
+        font-size: icon-size;
         color: root.chosen ? Brand.card : Brand.ink;
         animate color { duration: 180ms; }
         horizontal-alignment: center;
@@ -420,10 +428,50 @@ component IntoMark inherits Rectangle {
     background: Brand.link.transparentize(0.75);
 }
 
+// Bars that move while an account sounds. A few steps per second: redrawing costs processor.
+component SoundBars inherits Rectangle {
+    private property <int> step;
+    private property <[int]> heights: [4, 9, 6, 10, 5, 8, 10];
+
+    width: 10px;
+    height: 10px;
+    Timer {
+        interval: 220ms;
+        triggered => { step = Math.mod(step + 1, heights.length); }
+    }
+    for bar in 3: Rectangle {
+        x: bar * 4px;
+        y: parent.height - self.height;
+        width: 2px;
+        height: heights[Math.mod(step + bar * 3, heights.length)] * 1px;
+        border-radius: 1px;
+        background: Brand.link;
+    }
+}
+
+component SoundDisc inherits Rectangle {
+    in property <bool> silent;
+
+    width: 22px;
+    height: 22px;
+    border-radius: 11px;
+    border-width: 1px;
+    border-color: Brand.line;
+    background: Brand.card;
+    if !silent: SoundBars { }
+    if silent: Text {
+        text: Icons.silent;
+        font-family: Icons.font;
+        font-size: 11px;
+        color: Brand.dim;
+    }
+}
+
 component AccountButton inherits Pressable {
     in property <ListRow> item;
     in property <bool> selected;
     in property <LogoPlace> logo-place;
+    callback toggle-sound();
 
     border-radius: 12px;
     label: item.loaded ? @tr("{}, activa", item.name) : @tr("{}, suspendida", item.name);
@@ -451,6 +499,19 @@ component AccountButton inherits Pressable {
             }
         }
         RowName { text: item.name; color: item.loaded ? Brand.ink : Brand.dim; }
+    }
+
+    // On the corner that the logo leaves free.
+    if item.sounding || item.silent: Pressable {
+        x: logo-place == LogoPlace.top-left ? parent.width - self.width - 6px : 6px;
+        y: 1px;
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        label: item.silent ? @tr("Activar el sonido de {}", item.name) : @tr("Silenciar {}", item.name);
+        background: self.hovered ? Brand.link : transparent;
+        clicked => { root.toggle-sound(); }
+        SoundDisc { silent: item.silent; }
     }
 }
 
@@ -580,6 +641,7 @@ component FolderButton inherits Pressable {
         }
         RowName { text: item.name; }
     }
+    if item.sounding: SoundDisc { x: 7px; y: 2px; }
 }
 
 component DropLine inherits Rectangle {
@@ -599,6 +661,7 @@ component RowView inherits Rectangle {
     callback select();
     callback toggle();
     callback edit-group();
+    callback toggle-sound();
     private property <bool> is-account: item.kind == RowKind.account || item.kind == RowKind.member;
     private property <bool> in-folder: item.kind == RowKind.member
         || (item.kind == RowKind.folder && item.open);
@@ -639,6 +702,7 @@ component RowView inherits Rectangle {
             selected: root.selected;
             logo-place: root.logo-place;
             clicked => { root.select(); }
+            toggle-sound => { root.toggle-sound(); }
         }
         if !is-account: ContextMenuArea {
             Menu {
@@ -738,6 +802,7 @@ component Pane inherits Rectangle {
     in property <LogoPlace> logo-place;
     callback select();
     callback close();
+    callback toggle-sound();
 
     private property <bool> empty: pane.item.id == 0;
 
@@ -785,13 +850,25 @@ component Pane inherits Rectangle {
                 overflow: elide;
                 vertical-alignment: center;
             }
-            VerticalLayout {
-                alignment: center;
-                IconButton {
-                    icon: Icons.close;
-                    label: @tr("Cerrar {}", pane.item.name);
-                    small: true;
-                    clicked => { root.close(); }
+            HorizontalLayout {
+                VerticalLayout {
+                    alignment: center;
+                    if !empty: IconButton {
+                        icon: pane.item.silent ? Icons.silent : Icons.volumes[2];
+                        label: pane.item.silent ? @tr("Activar el sonido de {}", pane.item.name) : @tr("Silenciar {}", pane.item.name);
+                        small: true;
+                        icon-size: 12px;
+                        clicked => { root.toggle-sound(); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.close;
+                        label: @tr("Cerrar {}", pane.item.name);
+                        small: true;
+                        clicked => { root.close(); }
+                    }
                 }
             }
         }
@@ -872,6 +949,83 @@ component UpdatePill inherits Pressable {
     }
 }
 
+component VolumeSlider inherits Rectangle {
+    in property <int> value;
+    in property <bool> silent;
+    out property <bool> hovered: touch.has-hover || touch.pressed;
+    callback moved(int);
+    callback released();
+    private property <length> knob: 14px;
+
+    function step(by: int) {
+        root.moved(Math.clamp(root.value + by, 0, 100));
+        root.released();
+    }
+
+    width: 92px;
+    height: 34px;
+    accessible-role: slider;
+    accessible-label: @tr("Volumen");
+    accessible-value: value;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-value-step: 5;
+    accessible-action-increment => { step(5); }
+    accessible-action-decrement => { step(-5); }
+
+    scope := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.RightArrow || event.text == Key.UpArrow) {
+                step(5);
+                return accept;
+            }
+            if (event.text == Key.LeftArrow || event.text == Key.DownArrow) {
+                step(-5);
+                return accept;
+            }
+            reject
+        }
+        touch := TouchArea {
+            function follow() {
+                root.moved(Math.round(Math.clamp((self.mouse-x - knob / 2) / (self.width - knob), 0, 1) * 100));
+            }
+            moved => { follow(); }
+            pointer-event(event) => {
+                if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                    follow();
+                } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                    root.released();
+                }
+            }
+            scroll-event(event) => {
+                if (event.delta-y != 0) {
+                    step(event.delta-y > 0 ? 5 : -5);
+                }
+                accept
+            }
+        }
+    }
+
+    Rectangle {
+        opacity: silent ? 0.45 : 1;
+        Rectangle { x: 0; width: 100%; height: 4px; border-radius: 2px; background: Brand.fill-hover; }
+        Rectangle { x: 0; width: mark.x + knob / 2; height: 4px; border-radius: 2px; background: Brand.ink; }
+        mark := Rectangle {
+            x: (parent.width - knob) * value / 100;
+            width: knob;
+            height: knob;
+            border-radius: knob / 2;
+            background: Brand.ink;
+        }
+    }
+    if scope.has-focus: Rectangle {
+        border-width: 2px;
+        border-color: Brand.ink;
+        border-radius: 9px;
+    }
+}
+
 // Replaces the title bar of Windows, so the controls of the page fit in it.
 component TitleBar inherits Rectangle {
     in property <string> name;
@@ -882,6 +1036,11 @@ component TitleBar inherits Rectangle {
     callback reload();
     callback set-mobile(bool);
     callback suspend();
+    in property <int> volume;
+    in property <bool> silent;
+    callback toggle-sound();
+    callback set-volume(int);
+    callback save-volume();
     in property <UpdateState> update-state;
     in property <bool> update-announced;
     in property <string> update-version;
@@ -900,6 +1059,13 @@ component TitleBar inherits Rectangle {
     callback close();
 
     private property <string> hint;
+    // The settings offer the update too, so a narrow window leaves it to them.
+    private property <bool> offers-update: (root.width >= 860px || pages < 2)
+        && (update-state == UpdateState.downloading || update-state == UpdateState.ready
+            || (update-announced && (update-state == UpdateState.available || update-state == UpdateState.failed)));
+    // The volume control takes only the room that the rest leaves.
+    private property <length> volume-room: root.width - 710px
+        - (pages == 2 ? 72px : pages == 3 ? 144px : 0px) - (offers-update ? 270px : 0px);
     private property <[DivisionOption]> halves: [
         { name: @tr("Lado a lado"), division: PageDivision.columns },
         { name: @tr("Una sobre otra"), division: PageDivision.rows },
@@ -995,6 +1161,34 @@ component TitleBar inherits Rectangle {
                     changed hovered => { root.hint = self.hovered ? self.label : ""; }
                 }
             }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: silent ? Icons.silent : Icons.volumes[volume < 34 ? 0 : volume < 67 ? 1 : 2];
+                    label: silent ? @tr("Activar el sonido") : @tr("Silenciar");
+                    clicked => { root.toggle-sound(); }
+                    changed label => { if (self.hovered) { root.hint = self.label; } }
+                    changed hovered => { root.hint = self.hovered ? self.label : ""; }
+                }
+            }
+            if volume-room >= 0: VerticalLayout {
+                alignment: center;
+                VolumeSlider {
+                    value: volume;
+                    silent: root.silent;
+                    moved(volume) => { root.set-volume(volume); }
+                    released => { root.save-volume(); }
+                    changed hovered => { root.hint = self.hovered ? @tr("Volumen") : ""; }
+                }
+            }
+            if volume-room >= 60px: Text {
+                width: 44px;
+                text: (silent ? 0 : volume) + " %";
+                font-size: 12px;
+                color: Brand.dim;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
         }
         if pages > 0 && pages < 4: HorizontalLayout {
             spacing: 2px;
@@ -1044,9 +1238,7 @@ component TitleBar inherits Rectangle {
             overflow: elide;
             vertical-alignment: center;
         }
-        // The settings offer the update too, so a narrow window leaves it to them.
-        if (root.width >= 860px || pages < 2) && (update-state == UpdateState.downloading || update-state == UpdateState.ready
-            || (update-announced && (update-state == UpdateState.available || update-state == UpdateState.failed))): VerticalLayout {
+        if offers-update: VerticalLayout {
             alignment: center;
             HorizontalLayout {
                 spacing: 2px;
@@ -2030,6 +2222,8 @@ export component MainWindow inherits Window {
     in property <int> selected;
     in property <string> selected-name;
     in property <bool> selected-mobile;
+    in property <int> selected-volume;
+    in property <bool> selected-silent;
     in property <[PaneView]> panes;
     in property <[DividerView]> dividers;
     in property <PageDivision> division;
@@ -2068,6 +2262,10 @@ export component MainWindow inherits Window {
     callback reload();
     callback suspend();
     callback set-mobile(bool);
+    callback toggle-sound(int);
+    // For the selected account.
+    callback set-volume(int);
+    callback save-volume();
     callback divide(PageDivision);
     callback add-page();
     callback close-page(int);
@@ -2135,6 +2333,11 @@ export component MainWindow inherits Window {
             reload => { root.reload(); }
             set-mobile(mobile) => { root.set-mobile(mobile); }
             suspend => { root.suspend(); }
+            volume: selected-volume;
+            silent: selected-silent;
+            toggle-sound => { root.toggle-sound(root.selected); }
+            set-volume(volume) => { root.set-volume(volume); }
+            save-volume => { root.save-volume(); }
             edit => { root.edit-account(); }
             drag => { root.drag(); }
             minimize => { root.minimized = true; }
@@ -2165,6 +2368,7 @@ export component MainWindow inherits Window {
                             selected: item.id == root.selected;
                             logo-place: root.logo-place;
                             select => { root.select(item.id); }
+                            toggle-sound => { root.toggle-sound(item.id); }
                             toggle => { root.toggle-folder(item.id); }
                             edit-group => { root.edit-group(item.id); }
                         }
@@ -2237,6 +2441,7 @@ export component MainWindow inherits Window {
                             arranging: root.arranging;
                             logo-place: root.logo-place;
                             select => { root.select(pane.item.id); }
+                            toggle-sound => { root.toggle-sound(pane.item.id); }
                             close => { root.close-page(pane.item.id); }
                             animate x, y, width, height {
                                 duration: root.arranging ? 140ms : 0ms;

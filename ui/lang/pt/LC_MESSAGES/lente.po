@@ -371,3 +371,18 @@ msgstr "A {} é instalada ao reiniciar. Suas contas e sessões são mantidas."
 
 msgid "Tus datos están en: {}"
 msgstr "Seus dados estão em: {}"
+
+msgid "Silenciar {}"
+msgstr "Silenciar {}"
+
+msgid "Activar el sonido de {}"
+msgstr "Ativar o som de {}"
+
+msgid "Silenciar"
+msgstr "Silenciar"
+
+msgid "Activar el sonido"
+msgstr "Ativar o som"
+
+msgid "Volumen"
+msgstr "Volume"
