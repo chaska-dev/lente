@@ -386,3 +386,15 @@ msgstr "Ativar o som"
 
 msgid "Volumen"
 msgstr "Volume"
+
+msgid "Ajustar foto"
+msgstr "Ajustar foto"
+
+msgid "Acercar"
+msgstr "Aproximar"
+
+msgid "Arrastra la foto para moverla."
+msgstr "Arraste a foto para movê-la."
+
+msgid "Usar foto"
+msgstr "Usar foto"

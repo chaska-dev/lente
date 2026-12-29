@@ -949,7 +949,9 @@ component UpdatePill inherits Pressable {
     }
 }
 
-component VolumeSlider inherits Rectangle {
+// From 0 to 100.
+component Slider inherits Rectangle {
+    in property <string> label;
     in property <int> value;
     in property <bool> silent;
     out property <bool> hovered: touch.has-hover || touch.pressed;
@@ -965,7 +967,7 @@ component VolumeSlider inherits Rectangle {
     width: 92px;
     height: 34px;
     accessible-role: slider;
-    accessible-label: @tr("Volumen");
+    accessible-label: label;
     accessible-value: value;
     accessible-value-minimum: 0;
     accessible-value-maximum: 100;
@@ -1173,12 +1175,13 @@ component TitleBar inherits Rectangle {
             }
             if volume-room >= 0: VerticalLayout {
                 alignment: center;
-                VolumeSlider {
+                Slider {
+                    label: @tr("Volumen");
                     value: volume;
                     silent: root.silent;
                     moved(volume) => { root.set-volume(volume); }
                     released => { root.save-volume(); }
-                    changed hovered => { root.hint = self.hovered ? @tr("Volumen") : ""; }
+                    changed hovered => { root.hint = self.hovered ? self.label : ""; }
                 }
             }
             if volume-room >= 60px: Text {
@@ -1712,6 +1715,157 @@ component AccountPanel inherits HorizontalLayout {
     init => { name.focus(); }
 }
 
+// Chooses which part of a photo stays. It covers the form, which keeps what was typed.
+component CropPanel inherits Rectangle {
+    in property <image> picture;
+    // The width of the photo divided by its height.
+    in property <float> ratio;
+    // How wide the photo is on screen now.
+    callback resized(length);
+    callback accepted(x: float, y: float, zoom: float);
+    callback cancelled();
+
+    // The center of the circle, as a fraction of the photo.
+    private property <float> wanted-x: 0.5;
+    private property <float> wanted-y: 0.5;
+    private property <int> closeness;
+    private property <float> zoom: 1 + closeness * 0.03;
+    private property <length> circle: Math.max(80px, Math.min(area.width, area.height) - 36px);
+    private property <length> photo-width: circle * zoom * Math.max(ratio, 1);
+    private property <length> photo-height: circle * zoom * Math.max(1 / ratio, 1);
+    // The circle never leaves the photo.
+    private property <float> margin-x: circle / photo-width / 2;
+    private property <float> margin-y: circle / photo-height / 2;
+    private property <float> center-x: Math.clamp(wanted-x, margin-x, 1 - margin-x);
+    private property <float> center-y: Math.clamp(wanted-y, margin-y, 1 - margin-y);
+
+    function move(x: float, y: float) {
+        wanted-x = Math.clamp(x, margin-x, 1 - margin-x);
+        wanted-y = Math.clamp(y, margin-y, 1 - margin-y);
+    }
+    function approach(by: int) {
+        // The center stays where it is seen.
+        move(center-x, center-y);
+        closeness = Math.clamp(closeness + by, 0, 100);
+    }
+
+    init => {
+        root.resized(photo-width);
+        keys.focus();
+    }
+    changed photo-width => { root.resized(photo-width); }
+
+    background: Brand.card;
+    border-radius: 10px;
+    // The form below must not get the clicks.
+    TouchArea { }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.cancelled();
+            } else if (event.text == Key.Return) {
+                root.accepted(center-x, center-y, zoom);
+            } else if (event.text == Key.LeftArrow) {
+                move(center-x - 0.02, center-y);
+            } else if (event.text == Key.RightArrow) {
+                move(center-x + 0.02, center-y);
+            } else if (event.text == Key.UpArrow) {
+                move(center-x, center-y - 0.02);
+            } else if (event.text == Key.DownArrow) {
+                move(center-x, center-y + 0.02);
+            } else if (event.text == "+") {
+                approach(5);
+            } else if (event.text == "-") {
+                approach(-5);
+            } else {
+                return reject;
+            }
+            accept
+        }
+    }
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 14px;
+
+        Title { text: @tr("Ajustar foto"); }
+        area := Rectangle {
+            vertical-stretch: 1;
+            border-radius: 10px;
+            background: Brand.fill;
+            clip: true;
+
+            Image {
+                x: parent.width / 2 - center-x * photo-width;
+                y: parent.height / 2 - center-y * photo-height;
+                width: photo-width;
+                height: photo-height;
+                source: picture;
+                image-fit: fill;
+                image-rendering: smooth;
+            }
+            // The renderer cannot cut a hole, but the inside of a thick border is one.
+            shade := Rectangle {
+                private property <length> reach: Math.max(area.width, area.height);
+                width: circle + 2 * reach;
+                height: self.width;
+                border-width: reach;
+                border-radius: self.width / 2;
+                border-color: #000000b0;
+            }
+            Rectangle {
+                width: circle + 4px;
+                height: self.width;
+                border-width: 2px;
+                border-radius: self.width / 2;
+                border-color: white;
+            }
+            TouchArea {
+                private property <float> start-x;
+                private property <float> start-y;
+                mouse-cursor: self.pressed ? grabbing : grab;
+                pointer-event(event) => {
+                    if (event.kind == PointerEventKind.down) {
+                        start-x = center-x;
+                        start-y = center-y;
+                    }
+                }
+                moved => {
+                    move(start-x - (self.mouse-x - self.pressed-x) / photo-width,
+                        start-y - (self.mouse-y - self.pressed-y) / photo-height);
+                }
+                scroll-event(event) => {
+                    if (event.delta-y != 0) {
+                        approach(event.delta-y > 0 ? 6 : -6);
+                    }
+                    accept
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            Text { text: @tr("Acercar"); color: Brand.dim; vertical-alignment: center; }
+            Slider {
+                width: 150px;
+                label: @tr("Acercar");
+                value: closeness;
+                moved(value) => { approach(value - closeness); }
+            }
+            Text {
+                text: @tr("Arrastra la foto para moverla.");
+                font-size: 12px;
+                color: Brand.dim;
+                horizontal-stretch: 1;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Pill { text: @tr("Cancelar"); clicked => { root.cancelled(); } }
+            Pill { text: @tr("Usar foto"); primary: true; clicked => { root.accepted(center-x, center-y, zoom); } }
+        }
+    }
+}
+
 component TypeCard inherits Choice {
     in property <string> hint;
 
@@ -2232,6 +2386,10 @@ export component MainWindow inherits Window {
     in property <bool> arranging;
     in property <Panel> panel;
     in-out property <AccountForm> form;
+    // The photo for the form is being cropped.
+    in property <bool> cropping;
+    in property <image> crop-picture;
+    in property <float> crop-ratio: 1;
     in-out property <GroupForm> group-form;
     in property <[GroupMember]> group-members;
     in property <[ListRow]> group-preview;
@@ -2277,6 +2435,9 @@ export component MainWindow inherits Window {
     callback delete-account(int);
     callback choose-photo();
     callback remove-photo();
+    callback crop-resized(length);
+    callback crop-accepted(x: float, y: float, zoom: float);
+    callback crop-cancelled();
     callback choose-logo();
     callback open-settings();
     callback close-panel();
@@ -2473,6 +2634,15 @@ export component MainWindow inherits Window {
                         choose-photo => { root.choose-photo(); }
                         choose-logo => { root.choose-logo(); }
                         remove-photo => { root.remove-photo(); }
+                    }
+                    if panel == Panel.account && cropping: CropPanel {
+                        width: 100%;
+                        height: 100%;
+                        picture: crop-picture;
+                        ratio: crop-ratio;
+                        resized(width) => { root.crop-resized(width); }
+                        accepted(x, y, zoom) => { root.crop-accepted(x, y, zoom); }
+                        cancelled => { root.crop-cancelled(); }
                     }
                     if panel == Panel.group: GroupPanel {
                         width: 100%;

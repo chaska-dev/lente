@@ -17,6 +17,8 @@ pub const EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "webp", "ico"];
 /// Sides in pixels: enough for the largest place each is shown on a high-density screen.
 const SIZE: u32 = 160;
 const LOGO_SIZE: u32 = 48;
+/// The shortest side of a photo while it is being cropped: enough for the closest zoom.
+const ORIGINAL_SIZE: u32 = 960;
 
 #[derive(Clone, Copy)]
 pub enum Kind {
@@ -27,20 +29,63 @@ pub enum Kind {
     OwnLogo,
 }
 
+/// The part of a photo to keep.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Crop {
+    /// The center, as a fraction of the width and of the height.
+    pub x: f32,
+    pub y: f32,
+    /// How many times the part fits in the shortest side.
+    pub zoom: f32,
+}
+
+/// A whole photo, before cropping it.
+pub struct Original(DynamicImage);
+
+impl Original {
+    /// Reads any supported picture.
+    pub fn open(path: &Path) -> ImageResult<Self> {
+        let picture = open(path)?;
+        let excess = picture.width().min(picture.height()) as f32 / ORIGINAL_SIZE as f32;
+        if excess <= 1.0 {
+            return Ok(Self(picture));
+        }
+        let side = |length: u32| (length as f32 / excess).round() as u32;
+        let (width, height) = (side(picture.width()), side(picture.height()));
+        Ok(Self(picture.resize_exact(width, height, FilterType::Triangle)))
+    }
+
+    /// The photo for the screen, no wider than this, in pixels.
+    pub fn shown_at(&self, width: u32) -> slint::Image {
+        if width >= self.0.width() {
+            return to_slint(&self.0.to_rgba8());
+        }
+        // Only the width limits it.
+        to_slint(&self.0.resize(width.max(1), u32::MAX, FilterType::Triangle).into_rgba8())
+    }
+
+    /// Cuts a circle.
+    pub fn crop(&self, Crop { x, y, zoom }: Crop) -> Picture {
+        let (width, height) = (self.0.width(), self.0.height());
+        let shortest = width.min(height);
+        let side = ((shortest as f32 / zoom).round() as u32).clamp(1, shortest);
+        let start = |center: f32, length: u32| {
+            let start = center * length as f32 - side as f32 / 2.0;
+            (start.round().max(0.0) as u32).min(length - side)
+        };
+        let part = self.0.crop_imm(start(x, width), start(y, height), side, side);
+        let mut picture = part.resize_exact(SIZE, SIZE, FilterType::Lanczos3).into_rgba8();
+        for (x, y, pixel) in picture.enumerate_pixels_mut() {
+            round(x, y, pixel);
+        }
+        Picture(picture)
+    }
+}
+
 #[derive(PartialEq)]
 pub struct Picture(RgbaImage);
 
 impl Picture {
-    /// Reads any supported picture and cuts a circle from its center.
-    pub fn photo(path: &Path) -> ImageResult<Self> {
-        let picture = open(path)?;
-        let mut picture = picture.resize_to_fill(SIZE, SIZE, FilterType::Lanczos3).into_rgba8();
-        for (x, y, pixel) in picture.enumerate_pixels_mut() {
-            round(x, y, pixel);
-        }
-        Ok(Self(picture))
-    }
-
     /// Reads any supported picture as a logo, whole.
     pub fn own_logo(path: &Path) -> ImageResult<Self> {
         Ok(Self::logo(&open(path)?))
@@ -74,13 +119,17 @@ impl Picture {
     }
 
     pub fn to_slint(&self) -> slint::Image {
-        let (width, height) = self.0.dimensions();
-        slint::Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
-            self.0.as_raw(),
-            width,
-            height,
-        ))
+        to_slint(&self.0)
     }
+}
+
+fn to_slint(picture: &RgbaImage) -> slint::Image {
+    let (width, height) = picture.dimensions();
+    slint::Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
+        picture.as_raw(),
+        width,
+        height,
+    ))
 }
 
 /// A copy with the exact size it is shown at, in pixels. The window shrinks pictures without
@@ -137,7 +186,7 @@ mod tests {
         let source = dir.path().join("wide.png");
         RgbaImage::from_pixel(300, 90, Rgba([10, 20, 30, 255])).save(&source).unwrap();
 
-        let photo = Picture::photo(&source).unwrap();
+        let photo = Original::open(&source).unwrap().crop(Crop { x: 0.5, y: 0.5, zoom: 1.0 });
         assert_eq!(photo.0.dimensions(), (SIZE, SIZE));
         assert_eq!(photo.0[(SIZE / 2, SIZE / 2)], Rgba([10, 20, 30, 255]));
         assert_eq!(photo.0[(0, 0)][3], 0, "the corner is transparent");
@@ -154,6 +203,22 @@ mod tests {
         Picture::delete(dir.path(), Kind::Photo, 7).unwrap();
         assert!(Picture::load(dir.path(), Kind::Photo, 7).is_none());
         Picture::delete(dir.path(), Kind::Photo, 7).expect("deleting twice is fine");
+    }
+
+    #[test]
+    fn crops_where_it_is_told_and_never_outside() {
+        // Red on the left half and blue on the right one.
+        let half = |x, _| Rgba(if x < 200 { [255, 0, 0, 255] } else { [0, 0, 255, 255] });
+        let original = Original(RgbaImage::from_fn(400, 100, half).into());
+        let center = |crop| original.crop(crop).0[(SIZE / 2, SIZE / 2)];
+        assert_eq!(center(Crop { x: 0.2, y: 0.5, zoom: 1.0 }), Rgba([255, 0, 0, 255]));
+        assert_eq!(center(Crop { x: 0.8, y: 0.5, zoom: 4.0 }), Rgba([0, 0, 255, 255]));
+        assert_eq!(center(Crop { x: 9.0, y: -9.0, zoom: 1.0 }), Rgba([0, 0, 255, 255]));
+        // Even a single row of pixels.
+        let line = Original(RgbaImage::from_fn(400, 1, half).into());
+        line.crop(Crop { x: 0.5, y: 0.5, zoom: 4.0 });
+        assert_eq!(original.shown_at(200).size().height, 50);
+        assert_eq!(original.shown_at(900).size().width, 400, "it never enlarges");
     }
 
     #[test]
@@ -176,6 +241,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let source = dir.path().join("fake.jpg");
         fs::write(&source, "hola").unwrap();
-        assert!(Picture::photo(&source).is_err());
+        assert!(Original::open(&source).is_err());
     }
 }

@@ -1,7 +1,7 @@
 //! Connects the window, the accounts and their web pages.
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::HashMap,
     path::{Path, PathBuf},
     rc::{Rc, Weak},
@@ -33,7 +33,7 @@ use crate::{
         Sound, Theme, ViewMode, parse_url,
     },
     language::{self, Language, tr},
-    picture::{self, Kind, Picture},
+    picture::{self, Crop, Kind, Original, Picture},
     sight,
     split::{Division, EMPTY, MAX_PAGES, Rect, Split},
     ui::{
@@ -124,6 +124,8 @@ struct App {
     unseen_since: Option<Instant>,
     photos: HashMap<i32, slint::Image>,
     photo_change: PhotoChange,
+    /// The photo being cropped.
+    original: Option<Original>,
     /// The logos the sites have.
     logos: HashMap<i32, Logo>,
     /// Sites whose logo comes with Lente, sharp at any size.
@@ -179,6 +181,7 @@ pub fn run(data_dir: PathBuf, config: Config) -> Result<Option<PathBuf>, Platfor
             unseen_since: None,
             photos,
             photo_change: PhotoChange::Keep,
+            original: None,
             logos,
             known_sites,
             own_logos,
@@ -260,6 +263,8 @@ fn connect(window: &MainWindow, app: &Rc<RefCell<App>>) {
     on!(on_edit_account, edit_account);
     on!(on_save_account, save_account, form);
     on!(on_remove_photo, remove_photo);
+    on!(on_crop_accepted, crop_photo, x, y, zoom);
+    on!(on_crop_cancelled, close_crop);
     on!(on_delete_account, delete_account, id);
     on!(on_open_settings, open_settings);
     on!(on_close_panel, show_page);
@@ -294,6 +299,19 @@ fn connect(window: &MainWindow, app: &Rc<RefCell<App>>) {
     let weak = Rc::downgrade(app);
     window.on_choose_photo(move || {
         choose_picture(&weak, ["Elegir foto", "Choose photo", "Escolher foto"], App::set_photo)
+    });
+    let weak = Rc::downgrade(app);
+    // While the zoom moves, only the last width counts.
+    let last_width = Rc::new(Cell::new(None));
+    window.on_crop_resized(move |width| {
+        last_width.set(Some(width));
+        let (weak, last_width) = (weak.clone(), last_width.clone());
+        // `App` can be in use when the photo appears.
+        Timer::single_shot(Duration::ZERO, move || {
+            if let (Some(app), Some(width)) = (weak.upgrade(), last_width.take()) {
+                app.borrow().show_original(width);
+            }
+        });
     });
     let weak = Rc::downgrade(app);
     window.on_choose_logo(move || {
@@ -398,6 +416,7 @@ impl App {
 
     /// Shows the accounts of the division, loading those that were suspended.
     fn show_page(&mut self) {
+        self.close_crop();
         self.window.set_panel(Panel::Page);
         self.window.set_error(Default::default());
         self.hide_pages_except(&self.split.pages.clone());
@@ -807,14 +826,15 @@ impl App {
     }
 
     fn set_photo(&mut self, path: &Path) {
-        let mut form = self.window.get_form();
-        match Picture::photo(path) {
-            Ok(photo) => {
-                form.photo = photo.to_slint();
-                form.has_photo = true;
-                self.window.set_form(form);
+        match Original::open(path) {
+            Ok(original) => {
                 self.window.set_error(Default::default());
-                self.photo_change = PhotoChange::Set(photo);
+                let picture = original.shown_at(u32::MAX);
+                let size = picture.size();
+                self.window.set_crop_ratio(size.width as f32 / size.height as f32);
+                self.window.set_crop_picture(picture);
+                self.window.set_cropping(true);
+                self.original = Some(original);
             }
             Err(error) => self.window.set_error(
                 format!(
@@ -828,6 +848,32 @@ impl App {
                 .into(),
             ),
         }
+    }
+
+    /// Prepares the photo being cropped for the width it has on screen, in logical pixels.
+    fn show_original(&self, width: f32) {
+        if let Some(original) = &self.original {
+            let width = (width * self.window.window().scale_factor()).round() as u32;
+            self.window.set_crop_picture(original.shown_at(width));
+        }
+    }
+
+    fn crop_photo(&mut self, x: f32, y: f32, zoom: f32) {
+        if let Some(original) = &self.original {
+            let photo = original.crop(Crop { x, y, zoom });
+            let mut form = self.window.get_form();
+            form.photo = photo.to_slint();
+            form.has_photo = true;
+            self.window.set_form(form);
+            self.photo_change = PhotoChange::Set(photo);
+        }
+        self.close_crop();
+    }
+
+    fn close_crop(&mut self) {
+        self.window.set_cropping(false);
+        self.window.set_crop_picture(Default::default());
+        self.original = None;
     }
 
     fn set_own_logo(&mut self, path: &Path) {
@@ -914,6 +960,7 @@ impl App {
     fn open_form(&mut self, form: AccountForm) {
         self.photo_change = PhotoChange::Keep;
         self.new_logo = None;
+        self.close_crop();
         self.hide_pages();
         self.window.set_error(Default::default());
         self.window.set_form(form);

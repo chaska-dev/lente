@@ -386,3 +386,15 @@ msgstr "Unmute"
 
 msgid "Volumen"
 msgstr "Volume"
+
+msgid "Ajustar foto"
+msgstr "Adjust photo"
+
+msgid "Acercar"
+msgstr "Zoom"
+
+msgid "Arrastra la foto para moverla."
+msgstr "Drag the photo to move it."
+
+msgid "Usar foto"
+msgstr "Use photo"
