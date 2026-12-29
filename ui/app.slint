@@ -303,20 +303,34 @@ component Pill inherits Pressable {
     }
 }
 
+// Marks the chosen button of a row, and slides when the choice changes.
+component ChoiceMark inherits Rectangle {
+    in property <int> index;
+
+    x: index * 36px;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    background: Brand.ink;
+    animate x { duration: 180ms; easing: ease-in-out; }
+}
+
 component IconButton inherits Pressable {
     in property <string> icon;
-    in property <bool> primary;
+    // A ChoiceMark is behind the button.
+    in property <bool> chosen;
     in property <bool> small;
 
     width: small ? 26px : 34px;
     height: self.width;
-    background: primary ? Brand.ink : self.hovered ? Brand.fill : transparent;
+    background: self.hovered && !chosen ? Brand.fill : transparent;
 
     Text {
         text: root.icon;
         font-family: Icons.font;
         font-size: small ? 9px : 15px;
-        color: root.primary ? Brand.card : Brand.ink;
+        color: root.chosen ? Brand.card : Brand.ink;
+        animate color { duration: 180ms; }
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -704,12 +718,15 @@ component DivisionIcon inherits Rectangle {
 
 component DivisionButton inherits Pressable {
     in property <PageDivision> division;
-    in property <PageDivision> current;
+    // A ChoiceMark is behind the button.
+    in property <bool> chosen;
+    private property <color> ink: chosen ? Brand.card : Brand.ink;
 
     width: 34px;
     height: 34px;
-    background: division == current ? Brand.ink : self.hovered ? Brand.fill : transparent;
-    DivisionIcon { division: root.division; ink: root.division == root.current ? Brand.card : Brand.ink; }
+    background: self.hovered && !chosen ? Brand.fill : transparent;
+    animate ink { duration: 180ms; }
+    DivisionIcon { division: root.division; ink: root.ink; }
 }
 
 // A place of the content area: the bar of its page or, while something is dragged, its card.
@@ -883,7 +900,6 @@ component TitleBar inherits Rectangle {
     callback close();
 
     private property <string> hint;
-    private property <[DivisionOption]> none: [];
     private property <[DivisionOption]> halves: [
         { name: @tr("Lado a lado"), division: PageDivision.columns },
         { name: @tr("Una sobre otra"), division: PageDivision.rows },
@@ -906,12 +922,15 @@ component TitleBar inherits Rectangle {
         // With a position, its content does not set the width of the bar, which it depends on.
         x: 0px;
         width: root.width;
-        padding-left: 12px;
         spacing: 12px;
 
-        VerticalLayout {
-            alignment: center;
-            BrandLogo { size: 24px; }
+        // The logo is centered over the list, and the buttons start where the page does.
+        Rectangle {
+            width: Drag.list-width - 12px;
+            BrandLogo {
+                x: (Drag.list-width - self.width) / 2;
+                size: 30px;
+            }
         }
         // Nothing here depends on the name, so the buttons stay put when the account changes.
         if browsing || pages > 1: HorizontalLayout {
@@ -937,22 +956,25 @@ component TitleBar inherits Rectangle {
             }
             VerticalLayout {
                 alignment: center;
-                IconButton {
-                    icon: Icons.desktop;
-                    label: @tr("Ver como PC");
-                    primary: !mobile;
-                    clicked => { root.set-mobile(false); }
-                    changed hovered => { root.hint = self.hovered ? self.label : ""; }
-                }
-            }
-            VerticalLayout {
-                alignment: center;
-                IconButton {
-                    icon: Icons.phone;
-                    label: @tr("Ver como celular");
-                    primary: mobile;
-                    clicked => { root.set-mobile(true); }
-                    changed hovered => { root.hint = self.hovered ? self.label : ""; }
+                Rectangle {
+                    ChoiceMark { index: mobile ? 1 : 0; }
+                    HorizontalLayout {
+                        spacing: 2px;
+                        IconButton {
+                            icon: Icons.desktop;
+                            label: @tr("Ver como PC");
+                            chosen: !mobile;
+                            clicked => { root.set-mobile(false); }
+                            changed hovered => { root.hint = self.hovered ? self.label : ""; }
+                        }
+                        IconButton {
+                            icon: Icons.phone;
+                            label: @tr("Ver como celular");
+                            chosen: mobile;
+                            clicked => { root.set-mobile(true); }
+                            changed hovered => { root.hint = self.hovered ? self.label : ""; }
+                        }
+                    }
                 }
             }
             VerticalLayout {
@@ -990,14 +1012,24 @@ component TitleBar inherits Rectangle {
                     changed hovered => { root.hint = self.hovered ? self.label : ""; }
                 }
             }
-            for option in pages == 2 ? root.halves : pages == 3 ? root.thirds : root.none: VerticalLayout {
+            if pages > 1: VerticalLayout {
                 alignment: center;
-                DivisionButton {
-                    division: option.division;
-                    current: root.division;
-                    label: option.name;
-                    clicked => { root.divide(option.division); }
-                    changed hovered => { root.hint = self.hovered ? option.name : ""; }
+                Rectangle {
+                    ChoiceMark {
+                        index: division == PageDivision.rows || division == PageDivision.two-bottom ? 1
+                            : division == PageDivision.two-left ? 2
+                            : division == PageDivision.two-right ? 3 : 0;
+                    }
+                    HorizontalLayout {
+                        spacing: 2px;
+                        for option in pages == 2 ? root.halves : root.thirds: DivisionButton {
+                            division: option.division;
+                            chosen: option.division == root.division;
+                            label: option.name;
+                            clicked => { root.divide(option.division); }
+                            changed hovered => { root.hint = self.hovered ? option.name : ""; }
+                        }
+                    }
                 }
             }
         }

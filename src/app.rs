@@ -59,6 +59,8 @@ const SUSPEND_CHECK_INTERVAL: Duration = Duration::from_secs(10);
 const SIGHT_CHECK_INTERVAL: Duration = Duration::from_millis(250);
 /// How long the window must be out of sight, so switching windows quickly changes nothing.
 const REST_DELAY: Duration = Duration::from_secs(3);
+/// Opening a page stops the drawing for a moment, so the mark of the button slides first.
+const MODE_DELAY: Duration = Duration::from_millis(200);
 /// Width of the page in mobile mode, in logical pixels: a typical phone.
 const MOBILE_WIDTH: f32 = 412.0;
 /// The space between pages, and the bar above each when there are several. In logical pixels.
@@ -71,6 +73,7 @@ const FOLDER_PREVIEW: usize = 4;
 
 struct LoadedPage {
     page: Page,
+    mode: ViewMode,
     /// `None` while the page is on screen.
     hidden_since: Option<Instant>,
 }
@@ -537,7 +540,7 @@ impl App {
                 "the window is not ready yet",
                 "a janela ainda não está pronta",
             ]))??;
-        self.pages.insert(id, LoadedPage { page, hidden_since: None });
+        self.pages.insert(id, LoadedPage { page, mode, hidden_since: None });
         Ok(())
     }
 
@@ -686,7 +689,6 @@ impl App {
         }
     }
 
-    /// The user agent is fixed when a page is created, so the page is opened again.
     fn set_mobile(&mut self, mobile: bool) {
         let mode = view_mode(mobile);
         let Some(id) = self.selected() else { return };
@@ -695,9 +697,28 @@ impl App {
             return;
         }
         account.mode = mode;
-        self.suspend(id);
-        self.show_page();
+        self.refresh_list();
         self.save();
+        let this = self.this.clone();
+        Timer::single_shot(MODE_DELAY, move || {
+            if let Some(app) = this.upgrade() {
+                app.borrow_mut().apply_mode(id);
+            }
+        });
+    }
+
+    /// The user agent is fixed when a page is created, so the page is opened again.
+    fn apply_mode(&mut self, id: i32) {
+        // The account can be gone by now, or back in the mode it had.
+        let Some(mode) = self.config.get(id).map(|account| account.mode) else { return };
+        if self.pages.get(&id).is_some_and(|loaded| loaded.mode == mode) {
+            return;
+        }
+        self.suspend(id);
+        let on_screen = self.window.get_panel() == Panel::Page && self.split.contains(id);
+        if on_screen && self.drag.is_none() {
+            self.show_page();
+        }
     }
 
     fn add_account(&mut self) {
