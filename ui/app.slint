@@ -13,6 +13,17 @@ export enum RowKind { account, member, separator, folder }
 // What a closed folder shows of each account inside.
 export struct Mini { id: int, photo: image, has-photo: bool }
 
+export enum MenuAction { edit, suspend, toggle-sound, delete, cut, copy, paste, select-all }
+
+struct MenuEntry {
+    action: MenuAction,
+    icon: string,
+    text: string,
+    disabled: bool,
+    // It cannot be undone, so it is set apart from the others.
+    serious: bool,
+}
+
 // One line of the account list. Which fields matter depends on the kind.
 export struct ListRow {
     kind: RowKind,
@@ -188,6 +199,11 @@ global Icons {
     out property <string> phone: "\u{e8ea}";
     out property <string> suspend: "\u{e708}";
     out property <string> silent: "\u{e74f}";
+    out property <string> delete: "\u{e74d}";
+    out property <string> cut: "\u{e8c6}";
+    out property <string> copy: "\u{e8c8}";
+    out property <string> paste: "\u{e77f}";
+    out property <string> select-all: "\u{e8b3}";
     // From low to high.
     out property <[string]> volumes: ["\u{e993}", "\u{e994}", "\u{e995}"];
     out property <string> globe: "\u{e774}";
@@ -232,6 +248,8 @@ component Pressable inherits Rectangle {
     in property <bool> is-page;
     private property <bool> dragged;
     callback clicked();
+    // Where the right button was used, in the window.
+    callback menu(x: length, y: length);
 
     border-radius: 9px;
     accessible-role: button;
@@ -246,13 +264,21 @@ component Pressable inherits Rectangle {
                 root.clicked();
                 return accept;
             }
+            if (event.text == Key.Menu) {
+                root.menu(root.absolute-position.x + root.width / 2, root.absolute-position.y + root.height / 2);
+                return accept;
+            }
             reject
         }
         touch := TouchArea {
             mouse-cursor: root.dragged && Drag.active ? grabbing : default;
             clicked => { if (!root.dragged) { root.clicked(); } }
             pointer-event(event) => {
-                if (event.kind == PointerEventKind.down) {
+                if (event.button == PointerEventButton.right) {
+                    if (event.kind == PointerEventKind.up && self.has-hover) {
+                        root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                    }
+                } else if (event.kind == PointerEventKind.down) {
                     root.dragged = false;
                 } else if (event.kind != PointerEventKind.move && root.dragged && Drag.active) {
                     Drag.active = false;
@@ -286,6 +312,89 @@ component Pressable inherits Rectangle {
         border-width: 2px;
         border-color: Brand.ink;
         border-radius: root.border-radius;
+    }
+}
+
+// The menu of Windows is always light and has another shape.
+component MenuList inherits Rectangle {
+    in property <[MenuEntry]> entries;
+    callback chosen(MenuAction);
+    callback dismissed();
+    out property <length> full-height: rows.preferred-height;
+    private property <int> current: -1;
+
+    function step(by: int) {
+        current = Math.mod(Math.max(current, by > 0 ? -1 : 0) + by, entries.length);
+    }
+    function choose(index: int) {
+        if (index >= 0 && !entries[index].disabled) {
+            root.chosen(entries[index].action);
+        }
+    }
+
+    init => { keys.focus(); }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.dismissed();
+            } else if (event.text == Key.DownArrow) {
+                step(1);
+            } else if (event.text == Key.UpArrow) {
+                step(-1);
+            } else if (event.text == Key.Return || event.text == Key.Space) {
+                choose(current);
+            } else {
+                return reject;
+            }
+            accept
+        }
+    }
+
+    rows := VerticalLayout {
+        padding: 6px;
+        for entry[index] in entries: VerticalLayout {
+            private property <color> ink: entry.disabled ? Brand.dim.with-alpha(0.5)
+                : entry.serious ? Brand.error : Brand.ink;
+            if entry.serious: Rectangle {
+                height: 11px;
+                Rectangle { height: 1px; background: Brand.line; }
+            }
+            Rectangle {
+                height: 34px;
+                border-radius: 8px;
+                background: index != current || entry.disabled ? transparent
+                    : entry.serious ? Brand.error.with-alpha(0.12) : Brand.chosen;
+                accessible-role: button;
+                accessible-label: entry.text;
+                accessible-enabled: !entry.disabled;
+                accessible-action-default => { choose(index); }
+
+                Text {
+                    x: 10px;
+                    text: entry.icon;
+                    font-family: Icons.font;
+                    font-size: 14px;
+                    color: ink;
+                }
+                Text {
+                    x: 36px;
+                    width: parent.width - 44px;
+                    text: entry.text;
+                    color: ink;
+                    overflow: elide;
+                }
+                touch := TouchArea {
+                    changed has-hover => {
+                        if (self.has-hover) {
+                            current = index;
+                        } else if (current == index) {
+                            current = -1;
+                        }
+                    }
+                    clicked => { choose(index); }
+                }
+            }
+        }
     }
 }
 
@@ -511,6 +620,7 @@ component AccountButton inherits Pressable {
         label: item.silent ? @tr("Activar el sonido de {}", item.name) : @tr("Silenciar {}", item.name);
         background: self.hovered ? Brand.link : transparent;
         clicked => { root.toggle-sound(); }
+        menu(x, y) => { root.menu(x, y); }
         SoundDisc { silent: item.silent; }
     }
 }
@@ -661,9 +771,8 @@ component RowView inherits Rectangle {
     callback select();
     callback toggle();
     callback edit();
-    callback suspend();
     callback toggle-sound();
-    callback delete();
+    callback menu(x: length, y: length);
     private property <bool> is-account: item.kind == RowKind.account || item.kind == RowKind.member;
     private property <bool> in-folder: item.kind == RowKind.member
         || (item.kind == RowKind.folder && item.open);
@@ -699,39 +808,23 @@ component RowView inherits Rectangle {
     VerticalLayout {
         padding-bottom: in-folder && !item.last ? 0px : 4px;
         opacity: Drag.active && !Drag.from-page && Drag.item.id == item.id ? 0.35 : 1;
-        if is-account: ContextMenuArea {
-            Menu {
-                MenuItem { title: @tr("Editar cuenta"); activated => { root.edit(); } }
-                MenuItem { title: @tr("Suspender"); enabled: item.loaded; activated => { root.suspend(); } }
-                MenuItem {
-                    title: item.silent ? @tr("Activar el sonido") : @tr("Silenciar");
-                    activated => { root.toggle-sound(); }
-                }
-                MenuSeparator { }
-                MenuItem { title: @tr("Eliminar cuenta"); activated => { root.delete(); } }
-            }
-            AccountButton {
-                item: root.item;
-                selected: root.selected;
-                logo-place: root.logo-place;
-                clicked => { root.select(); }
-                toggle-sound => { root.toggle-sound(); }
-            }
+        if is-account: AccountButton {
+            item: root.item;
+            selected: root.selected;
+            logo-place: root.logo-place;
+            clicked => { root.select(); }
+            toggle-sound => { root.toggle-sound(); }
+            menu(x, y) => { root.menu(x, y); }
         }
-        if !is-account: ContextMenuArea {
-            Menu {
-                MenuItem { title: @tr("Editar grupo"); activated => { root.edit(); } }
-            }
-            VerticalLayout {
-                if item.kind == RowKind.folder: FolderButton {
-                    item: root.item;
-                    clicked => { root.toggle(); }
-                }
-                if item.kind == RowKind.separator: SeparatorTitle {
-                    item: root.item;
-                    clicked => { root.edit(); }
-                }
-            }
+        if item.kind == RowKind.folder: FolderButton {
+            item: root.item;
+            clicked => { root.toggle(); }
+            menu(x, y) => { root.menu(x, y); }
+        }
+        if item.kind == RowKind.separator: SeparatorTitle {
+            item: root.item;
+            clicked => { root.edit(); }
+            menu(x, y) => { root.menu(x, y); }
         }
     }
 
@@ -1293,6 +1386,8 @@ component Field inherits Rectangle {
     in property <string> placeholder;
     callback accepted();
     private property <length> cursor-x;
+    private property <length> menu-x;
+    private property <length> menu-y;
 
     height: 38px;
     border-radius: 9px;
@@ -1301,41 +1396,79 @@ component Field inherits Rectangle {
     background: Brand.card;
     forward-focus: input;
 
-    ContextMenuArea {
-        Menu {
-            MenuItem { title: @tr("Cortar"); activated => { input.cut(); } }
-            MenuItem { title: @tr("Copiar"); activated => { input.copy(); } }
-            MenuItem { title: @tr("Pegar"); activated => { input.paste(); } }
-            MenuItem { title: @tr("Seleccionar todo"); activated => { input.select-all(); } }
+    // The text keeps the left button and leaves the right one.
+    TouchArea {
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.right && event.kind == PointerEventKind.up) {
+                input.focus();
+                menu-x = self.mouse-x;
+                menu-y = self.mouse-y;
+                popup.show();
+            }
         }
+    }
 
-        Rectangle {
-            x: 12px;
-            width: parent.width - 24px;
-            clip: true;
+    Rectangle {
+        x: 12px;
+        width: parent.width - 24px;
+        clip: true;
 
-            if input.text == "": Text {
-                x: 0;
-                text: placeholder;
-                color: Brand.dim;
-                vertical-alignment: center;
+        if input.text == "": Text {
+            x: 0;
+            text: placeholder;
+            color: Brand.dim;
+            vertical-alignment: center;
+        }
+        input := TextInput {
+            // Keeps the cursor in view when the text is wider than the field.
+            x: Math.min(0px, parent.width - cursor-x - 8px);
+            cursor-position-changed(position) => { cursor-x = position.x; }
+            width: max(parent.width, self.preferred-width + 2px);
+            height: 100%;
+            single-line: true;
+            vertical-alignment: center;
+            color: Brand.ink;
+            selection-background-color: Brand.selection;
+            selection-foreground-color: Brand.ink;
+            accessible-role: text-input;
+            accessible-label: root.label;
+            accessible-placeholder-text: root.placeholder;
+            accepted => { root.accepted(); }
+        }
+    }
+
+    popup := PopupWindow {
+        private property <bool> nothing-selected:
+            input.cursor-position-byte-offset == input.anchor-position-byte-offset;
+        x: menu-x;
+        y: menu-y;
+        width: 200px;
+        height: list.full-height;
+        close-policy: close-on-click-outside;
+        list := MenuList {
+            border-width: 1px;
+            border-radius: 12px;
+            border-color: Brand.line;
+            background: Brand.card;
+            entries: [
+                { action: MenuAction.cut, icon: Icons.cut, text: @tr("Cortar"), disabled: nothing-selected },
+                { action: MenuAction.copy, icon: Icons.copy, text: @tr("Copiar"), disabled: nothing-selected },
+                { action: MenuAction.paste, icon: Icons.paste, text: @tr("Pegar") },
+                { action: MenuAction.select-all, icon: Icons.select-all, text: @tr("Seleccionar todo"), disabled: input.text == "" },
+            ];
+            chosen(action) => {
+                popup.close();
+                if (action == MenuAction.cut) {
+                    input.cut();
+                } else if (action == MenuAction.copy) {
+                    input.copy();
+                } else if (action == MenuAction.paste) {
+                    input.paste();
+                } else {
+                    input.select-all();
+                }
             }
-            input := TextInput {
-                // Keeps the cursor in view when the text is wider than the field.
-                x: Math.min(0px, parent.width - cursor-x - 8px);
-                cursor-position-changed(position) => { cursor-x = position.x; }
-                width: max(parent.width, self.preferred-width + 2px);
-                height: 100%;
-                single-line: true;
-                vertical-alignment: center;
-                color: Brand.ink;
-                selection-background-color: Brand.selection;
-                selection-foreground-color: Brand.ink;
-                accessible-role: text-input;
-                accessible-label: root.label;
-                accessible-placeholder-text: root.placeholder;
-                accepted => { root.accepted(); }
-            }
+            dismissed => { popup.close(); }
         }
     }
 }
@@ -2436,6 +2569,39 @@ component SettingsPanel inherits VerticalLayout {
     }
 }
 
+// The menu of a row. It is a window of its own because the pages cover what the main one draws.
+export component MenuWindow inherits Window {
+    in property <ListRow> item;
+    callback chosen <=> list.chosen;
+    callback dismissed <=> list.dismissed;
+    // Before it is shown, to find where it fits.
+    out property <length> full-width: 208px;
+    out property <length> full-height: list.full-height;
+
+    public function set-dark(dark: bool) { Brand.dark = dark; }
+
+    title: "Lente";
+    no-frame: true;
+    width: full-width;
+    height: full-height;
+    background: Brand.card;
+
+    list := MenuList {
+        entries: item.kind == RowKind.folder || item.kind == RowKind.separator ? [
+            { action: MenuAction.edit, icon: Icons.edit, text: @tr("Editar grupo") },
+        ] : [
+            { action: MenuAction.edit, icon: Icons.edit, text: @tr("Editar cuenta") },
+            { action: MenuAction.suspend, icon: Icons.suspend, text: @tr("Suspender"), disabled: !item.loaded },
+            {
+                action: MenuAction.toggle-sound,
+                icon: item.silent ? Icons.volumes[2] : Icons.silent,
+                text: item.silent ? @tr("Activar el sonido") : @tr("Silenciar"),
+            },
+            { action: MenuAction.delete, icon: Icons.delete, text: @tr("Eliminar cuenta"), serious: true },
+        ];
+    }
+}
+
 export component MainWindow inherits Window {
     in property <[ListRow]> rows;
     in property <bool> has-accounts;
@@ -2502,7 +2668,7 @@ export component MainWindow inherits Window {
     callback reset-divider(vertical: bool);
     callback add-account();
     callback edit-account(int);
-    callback ask-to-delete(int);
+    callback open-menu(ListRow, x: length, y: length);
     callback save-account(AccountForm);
     callback delete-account(int);
     callback choose-photo();
@@ -2610,8 +2776,7 @@ export component MainWindow inherits Window {
                                     root.edit-account(item.id);
                                 }
                             }
-                            suspend => { root.suspend(item.id); }
-                            delete => { root.ask-to-delete(item.id); }
+                            menu(x, y) => { root.open-menu(item, x, y); }
                         }
                         add := AddButton {
                             private property <bool> targeted: Drag.active && !Drag.over-pages && Drag.y >= self.absolute-position.y;

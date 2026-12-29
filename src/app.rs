@@ -33,13 +33,14 @@ use crate::{
         Sound, Theme, ViewMode, parse_url,
     },
     language::{self, Language, tr},
+    menu::{self, Menu},
     picture::{self, Crop, Kind, Original, Picture},
     sight,
     split::{Division, EMPTY, MAX_PAGES, Rect, Split},
     ui::{
         AccountForm, DividerView, Drag, DropPlace, GroupForm, GroupItem, GroupMember,
-        LanguageChoice, ListRow, Logic, LogoKind, LogoPlace, MainWindow, Mini, PageDivision,
-        PaneView, Panel, RowKind, Sites, ThemeChoice, UpdateState,
+        LanguageChoice, ListRow, Logic, LogoKind, LogoPlace, MainWindow, MenuAction, Mini,
+        PageDivision, PaneView, Panel, RowKind, Sites, ThemeChoice, UpdateState,
     },
     update::{self, Release},
 };
@@ -124,6 +125,10 @@ struct App {
     unseen_since: Option<Instant>,
     photos: HashMap<i32, slint::Image>,
     photo_change: PhotoChange,
+    /// The menu of a row, while it is open.
+    menu: Option<Menu>,
+    /// Tells the open menu from the one before it, which can still be closing.
+    menus_opened: u32,
     /// The photo being cropped.
     original: Option<Original>,
     /// The logos the sites have.
@@ -146,6 +151,7 @@ struct App {
 /// Shows the window and returns when the user closes it, with the program to open next if there
 /// was an update.
 pub fn run(data_dir: PathBuf, config: Config) -> Result<Option<PathBuf>, PlatformError> {
+    menu::set_up()?;
     let window = MainWindow::new()?;
     language::apply_to_window();
     window.set_version(env!("CARGO_PKG_VERSION").into());
@@ -178,6 +184,8 @@ pub fn run(data_dir: PathBuf, config: Config) -> Result<Option<PathBuf>, Platfor
             last_urls: HashMap::new(),
             split: Split::default(),
             drag: None,
+            menu: None,
+            menus_opened: 0,
             unseen_since: None,
             photos,
             photo_change: PhotoChange::Keep,
@@ -261,7 +269,7 @@ fn connect(window: &MainWindow, app: &Rc<RefCell<App>>) {
     on!(on_save_volume, save);
     on!(on_add_account, add_account);
     on!(on_edit_account, edit_account, id);
-    on!(on_ask_to_delete, ask_to_delete, id);
+    on!(on_open_menu, open_menu, row, x, y);
     on!(on_save_account, save_account, form);
     on!(on_remove_photo, remove_photo);
     on!(on_crop_accepted, crop_photo, x, y, zoom);
@@ -1021,6 +1029,39 @@ impl App {
         self.save_photo(id);
         self.save_own_logo(id);
         self.save();
+    }
+
+    fn open_menu(&mut self, row: ListRow, x: f32, y: f32) {
+        self.menu = None;
+        self.menus_opened += 1;
+        let number = self.menus_opened;
+        let id = row.id;
+        let is_group = matches!(row.kind, RowKind::Folder | RowKind::Separator);
+        let this = self.this.clone();
+        let done = move |action| {
+            let this = this.clone();
+            // The menu cannot be destroyed while it is telling this.
+            Timer::single_shot(Duration::ZERO, move || {
+                let Some(app) = this.upgrade() else { return };
+                let mut app = app.borrow_mut();
+                if app.menus_opened != number || app.menu.take().is_none() {
+                    return;
+                }
+                match action {
+                    Some(MenuAction::Edit) if is_group => app.edit_group(id),
+                    Some(MenuAction::Edit) => app.edit_account(id),
+                    Some(MenuAction::Suspend) => app.suspend_account(id),
+                    Some(MenuAction::ToggleSound) => app.toggle_sound(id),
+                    Some(MenuAction::Delete) => app.ask_to_delete(id),
+                    // The others are for text.
+                    _ => {}
+                }
+            });
+        };
+        match Menu::open(&self.window, row, self.dark, (x, y), done) {
+            Ok(menu) => self.menu = Some(menu),
+            Err(error) => self.window.set_error(error.to_string().into()),
+        }
     }
 
     fn ask_to_delete(&mut self, id: i32) {
