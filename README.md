@@ -22,6 +22,7 @@ Free and open source · 64-bit Windows 10 and 11 · [All versions](https://githu
 - **Up to four at once.** Drag an account over the page and the others make room wherever you take it.
 - **Desktop or phone format** for each account, with no emulator.
 - **Lightweight.** The app uses about 13 MB of memory, plus what each page needs. Accounts you are not looking at are suspended after 5 minutes and stay signed in; you choose the time.
+- **Sound for each account.** Mute it or set its volume, and see which ones are playing.
 - **A list your way.** Colored folders, separators, your own pictures, and the logo of the site in the corner you prefer.
 - **Light or dark theme**, or the one Windows uses.
 - **In English, Spanish, and Portuguese.** It follows the language of Windows, and you can change it in the settings.
