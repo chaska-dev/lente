@@ -1,6 +1,6 @@
 import { AboutSlint, Palette, ScrollView } from "std-widgets.slint";
 
-export enum Panel { page, account, group, settings }
+export enum Panel { page, account, delete, group, settings }
 export enum ThemeChoice { system, light, dark }
 export enum LanguageChoice { system, english, spanish, portuguese }
 export enum LogoPlace { top-left, top-right, bottom-left, bottom-right, hidden }
@@ -660,8 +660,10 @@ component RowView inherits Rectangle {
     in property <LogoPlace> logo-place;
     callback select();
     callback toggle();
-    callback edit-group();
+    callback edit();
+    callback suspend();
     callback toggle-sound();
+    callback delete();
     private property <bool> is-account: item.kind == RowKind.account || item.kind == RowKind.member;
     private property <bool> in-folder: item.kind == RowKind.member
         || (item.kind == RowKind.folder && item.open);
@@ -697,16 +699,28 @@ component RowView inherits Rectangle {
     VerticalLayout {
         padding-bottom: in-folder && !item.last ? 0px : 4px;
         opacity: Drag.active && !Drag.from-page && Drag.item.id == item.id ? 0.35 : 1;
-        if is-account: AccountButton {
-            item: root.item;
-            selected: root.selected;
-            logo-place: root.logo-place;
-            clicked => { root.select(); }
-            toggle-sound => { root.toggle-sound(); }
+        if is-account: ContextMenuArea {
+            Menu {
+                MenuItem { title: @tr("Editar cuenta"); activated => { root.edit(); } }
+                MenuItem { title: @tr("Suspender"); enabled: item.loaded; activated => { root.suspend(); } }
+                MenuItem {
+                    title: item.silent ? @tr("Activar el sonido") : @tr("Silenciar");
+                    activated => { root.toggle-sound(); }
+                }
+                MenuSeparator { }
+                MenuItem { title: @tr("Eliminar cuenta"); activated => { root.delete(); } }
+            }
+            AccountButton {
+                item: root.item;
+                selected: root.selected;
+                logo-place: root.logo-place;
+                clicked => { root.select(); }
+                toggle-sound => { root.toggle-sound(); }
+            }
         }
         if !is-account: ContextMenuArea {
             Menu {
-                MenuItem { title: @tr("Editar grupo"); activated => { root.edit-group(); } }
+                MenuItem { title: @tr("Editar grupo"); activated => { root.edit(); } }
             }
             VerticalLayout {
                 if item.kind == RowKind.folder: FolderButton {
@@ -715,7 +729,7 @@ component RowView inherits Rectangle {
                 }
                 if item.kind == RowKind.separator: SeparatorTitle {
                     item: root.item;
-                    clicked => { root.edit-group(); }
+                    clicked => { root.edit(); }
                 }
             }
         }
@@ -1508,6 +1522,63 @@ component PageSketch inherits Rectangle {
     }
 }
 
+component DeleteWarning inherits Text {
+    text: @tr("Se borrará de Lente, junto con su sesión y sus datos en este equipo. No se puede deshacer. Tu cuenta en el sitio web no se toca.");
+    color: Brand.ink;
+    wrap: word-wrap;
+}
+
+// Asks before deleting an account from the menu of the list.
+component DeletePanel inherits Rectangle {
+    in property <ListRow> item;
+    in property <LogoPlace> logo-place;
+    in property <string> error;
+    callback accepted();
+    callback cancelled();
+
+    init => { keys.focus(); }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.cancelled();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    VerticalLayout {
+        width: Math.min(parent.width, 460px);
+        x: (parent.width - self.width) / 2;
+        padding: 30px;
+        spacing: 16px;
+        alignment: center;
+
+        HorizontalLayout {
+            alignment: center;
+            Avatar {
+                size: 88px;
+                id: item.id;
+                initials: item.initials;
+                photo: item.photo;
+                has-photo: item.has-photo;
+                logo: item.logo;
+                has-logo: item.has-logo;
+                logo-place: root.logo-place;
+            }
+        }
+        Title { text: @tr("¿Eliminar {}?", item.name); horizontal-alignment: center; wrap: word-wrap; }
+        DeleteWarning { horizontal-alignment: center; }
+        if error != "": Text { text: error; color: Brand.error; wrap: word-wrap; horizontal-alignment: center; }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            Pill { text: @tr("Cancelar"); clicked => { root.cancelled(); } }
+            Pill { text: @tr("Sí, eliminar"); primary: true; clicked => { root.accepted(); } }
+        }
+    }
+}
+
 component AccountPanel inherits HorizontalLayout {
     in-out property <AccountForm> form;
     in property <[GroupItem]> groups;
@@ -1523,6 +1594,9 @@ component AccountPanel inherits HorizontalLayout {
     callback choose-logo();
 
     private property <bool> confirming: false;
+    // The menu of the list can bring another account to the form.
+    private property <int> form-id: form.id;
+    changed form-id => { confirming = false; }
     // The chosen site. One past the last is any other link.
     private property <int> site: 0;
     private property <bool> other: form.id != 0 || site == Sites.all.length;
@@ -1664,11 +1738,7 @@ component AccountPanel inherits HorizontalLayout {
                 Pill { text: @tr("Cancelar"); clicked => { cancel(); } }
                 Pill { text: form.id == 0 ? @tr("Agregar") : @tr("Guardar"); primary: true; clicked => { submit(); } }
             }
-            if confirming: Text {
-                text: @tr("Se borrará de Lente, junto con su sesión y sus datos en este equipo. No se puede deshacer. Tu cuenta en el sitio web no se toca.");
-                color: Brand.ink;
-                wrap: word-wrap;
-            }
+            if confirming: DeleteWarning { }
             if confirming: HorizontalLayout {
                 alignment: start;
                 spacing: 8px;
@@ -2386,6 +2456,7 @@ export component MainWindow inherits Window {
     in property <bool> arranging;
     in property <Panel> panel;
     in-out property <AccountForm> form;
+    in property <ListRow> to-delete;
     // The photo for the form is being cropped.
     in property <bool> cropping;
     in property <image> crop-picture;
@@ -2418,7 +2489,7 @@ export component MainWindow inherits Window {
     callback select(int);
     callback back();
     callback reload();
-    callback suspend();
+    callback suspend(int);
     callback set-mobile(bool);
     callback toggle-sound(int);
     // For the selected account.
@@ -2430,7 +2501,8 @@ export component MainWindow inherits Window {
     callback move-divider(vertical: bool, to: length);
     callback reset-divider(vertical: bool);
     callback add-account();
-    callback edit-account();
+    callback edit-account(int);
+    callback ask-to-delete(int);
     callback save-account(AccountForm);
     callback delete-account(int);
     callback choose-photo();
@@ -2493,13 +2565,13 @@ export component MainWindow inherits Window {
             back => { root.back(); }
             reload => { root.reload(); }
             set-mobile(mobile) => { root.set-mobile(mobile); }
-            suspend => { root.suspend(); }
+            suspend => { root.suspend(root.selected); }
             volume: selected-volume;
             silent: selected-silent;
             toggle-sound => { root.toggle-sound(root.selected); }
             set-volume(volume) => { root.set-volume(volume); }
             save-volume => { root.save-volume(); }
-            edit => { root.edit-account(); }
+            edit => { root.edit-account(root.selected); }
             drag => { root.drag(); }
             minimize => { root.minimized = true; }
             toggle-maximized => { root.maximized = !root.maximized; }
@@ -2531,7 +2603,15 @@ export component MainWindow inherits Window {
                             select => { root.select(item.id); }
                             toggle-sound => { root.toggle-sound(item.id); }
                             toggle => { root.toggle-folder(item.id); }
-                            edit-group => { root.edit-group(item.id); }
+                            edit => {
+                                if (item.kind == RowKind.folder || item.kind == RowKind.separator) {
+                                    root.edit-group(item.id);
+                                } else {
+                                    root.edit-account(item.id);
+                                }
+                            }
+                            suspend => { root.suspend(item.id); }
+                            delete => { root.ask-to-delete(item.id); }
                         }
                         add := AddButton {
                             private property <bool> targeted: Drag.active && !Drag.over-pages && Drag.y >= self.absolute-position.y;
@@ -2643,6 +2723,15 @@ export component MainWindow inherits Window {
                         resized(width) => { root.crop-resized(width); }
                         accepted(x, y, zoom) => { root.crop-accepted(x, y, zoom); }
                         cancelled => { root.crop-cancelled(); }
+                    }
+                    if panel == Panel.delete: DeletePanel {
+                        width: 100%;
+                        height: 100%;
+                        item: to-delete;
+                        logo-place: root.logo-place;
+                        error: root.error;
+                        accepted => { root.delete-account(to-delete.id); }
+                        cancelled => { root.close-panel(); }
                     }
                     if panel == Panel.group: GroupPanel {
                         width: 100%;

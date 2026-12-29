@@ -254,13 +254,14 @@ fn connect(window: &MainWindow, app: &Rc<RefCell<App>>) {
     on!(on_select, select, id);
     on!(on_back, back);
     on!(on_reload, reload);
-    on!(on_suspend, suspend_selected);
+    on!(on_suspend, suspend_account, id);
     on!(on_set_mobile, set_mobile, mobile);
     on!(on_toggle_sound, toggle_sound, id);
     on!(on_set_volume, set_volume, volume);
     on!(on_save_volume, save);
     on!(on_add_account, add_account);
-    on!(on_edit_account, edit_account);
+    on!(on_edit_account, edit_account, id);
+    on!(on_ask_to_delete, ask_to_delete, id);
     on!(on_save_account, save_account, form);
     on!(on_remove_photo, remove_photo);
     on!(on_crop_accepted, crop_photo, x, y, zoom);
@@ -651,12 +652,15 @@ impl App {
         }
     }
 
-    fn suspend_selected(&mut self) {
-        if let Some(id) = self.selected() {
-            self.split.close_account(id);
-            self.suspend(id);
+    /// Suspends an account at the request of the user, even if it is on screen.
+    fn suspend_account(&mut self, id: i32) {
+        self.split.close_account(id);
+        self.suspend(id);
+        if self.window.get_panel() == Panel::Page {
+            self.show_page();
+        } else {
+            self.refresh_list();
         }
-        self.show_page();
     }
 
     /// Lets the pages rest while the window is minimized or covered.
@@ -799,9 +803,8 @@ impl App {
         self.open_form(AccountForm { tone: self.config.next_id(), ..Default::default() });
     }
 
-    fn edit_account(&mut self) {
-        let Some(account) = self.selected().and_then(|id| self.config.get(id)) else { return };
-        let id = account.id;
+    fn edit_account(&mut self, id: i32) {
+        let Some(account) = self.config.get(id) else { return };
         let form = AccountForm {
             id,
             name: account.name.as_str().into(),
@@ -969,9 +972,14 @@ impl App {
 
     fn save_account(&mut self, form: AccountForm) {
         let Some(url) = parse_url(&form.url) else {
-            return self
-                .window
-                .set_error("El link no es válido. Ejemplo: https://www.instagram.com".into());
+            return self.window.set_error(
+                tr([
+                    "El link no es válido. Ejemplo: https://www.instagram.com",
+                    "The link is not valid. Example: https://www.instagram.com",
+                    "O link não é válido. Exemplo: https://www.instagram.com",
+                ])
+                .into(),
+            );
         };
         let name = match form.name.trim() {
             "" => url.host_str().unwrap_or_default().trim_start_matches("www."),
@@ -1000,14 +1008,28 @@ impl App {
                     self.remove_site_logo(form.id);
                 }
                 self.config.update(form.id, draft);
+                // It can be edited from the list without having it on screen.
+                self.show_page();
                 form.id
             }
-            None => self.config.add(draft),
+            None => {
+                let id = self.config.add(draft);
+                self.select(id);
+                id
+            }
         };
-        self.select(id);
         self.save_photo(id);
         self.save_own_logo(id);
         self.save();
+    }
+
+    fn ask_to_delete(&mut self, id: i32) {
+        let Some(account) = self.config.get(id) else { return };
+        self.window.set_to_delete(self.account_row_at(account, 88.0 / LIST_PHOTO));
+        self.close_crop();
+        self.hide_pages();
+        self.window.set_error(Default::default());
+        self.window.set_panel(Panel::Delete);
     }
 
     fn delete_account(&mut self, id: i32) {

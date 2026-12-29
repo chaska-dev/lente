@@ -398,3 +398,6 @@ msgstr "Arraste a foto para movê-la."
 
 msgid "Usar foto"
 msgstr "Usar foto"
+
+msgid "¿Eliminar {}?"
+msgstr "Excluir {}?"
