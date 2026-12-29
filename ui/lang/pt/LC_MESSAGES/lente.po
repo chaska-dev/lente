@@ -401,3 +401,9 @@ msgstr "Usar foto"
 
 msgid "¿Eliminar {}?"
 msgstr "Excluir {}?"
+
+msgid "Iniciar"
+msgstr "Iniciar"
+
+msgid "Suspendida"
+msgstr "Suspensa"

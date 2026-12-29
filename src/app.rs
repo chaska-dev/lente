@@ -2,7 +2,7 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     rc::{Rc, Weak},
     sync::{Arc, Mutex},
@@ -55,6 +55,8 @@ const LIST_LOGO: f32 = 13.8;
 const FOLDER_PHOTO: f32 = 16.0;
 /// How much larger the settings show the account of the example.
 const SAMPLE_ZOOM: f32 = 2.3;
+/// The side of the picture where an account is asked about or started.
+const LARGE_PHOTO: f32 = 88.0;
 const SUSPEND_CHECK_INTERVAL: Duration = Duration::from_secs(10);
 /// Short, so the pages are back at once when the window is uncovered.
 const SIGHT_CHECK_INTERVAL: Duration = Duration::from_millis(250);
@@ -116,6 +118,9 @@ struct App {
     context: WebContext,
     /// Accounts without an entry here are suspended.
     pages: HashMap<i32, LoadedPage>,
+    /// Accounts whose page opens when they are on screen: the user started them and nothing
+    /// suspended them since. Some changes close a page only to open it again.
+    started: HashSet<i32>,
     /// Where to return when a suspended account is opened again.
     last_urls: HashMap<i32, Url>,
     /// The accounts on screen.
@@ -181,6 +186,7 @@ pub fn run(data_dir: PathBuf, config: Config) -> Result<Option<PathBuf>, Platfor
             data_dir,
             config,
             pages: HashMap::new(),
+            started: HashSet::new(),
             last_urls: HashMap::new(),
             split: Split::default(),
             drag: None,
@@ -260,6 +266,7 @@ fn connect(window: &MainWindow, app: &Rc<RefCell<App>>) {
         }};
     }
     on!(on_select, select, id);
+    on!(on_start_account, start, id);
     on!(on_back, back);
     on!(on_reload, reload);
     on!(on_suspend, suspend_account, id);
@@ -416,6 +423,12 @@ impl App {
         self.focus_page();
     }
 
+    /// Loads the page of an account and shows it.
+    fn start(&mut self, id: i32) {
+        self.started.insert(id);
+        self.select(id);
+    }
+
     /// With several pages, the keyboard goes to the active one.
     fn focus_page(&self) {
         if self.split.pages.len() > 1 {
@@ -423,13 +436,16 @@ impl App {
         }
     }
 
-    /// Shows the accounts of the division, loading those that were suspended.
+    /// Shows the accounts of the division. The suspended ones wait for the user to start them.
     fn show_page(&mut self) {
         self.close_crop();
         self.window.set_panel(Panel::Page);
         self.window.set_error(Default::default());
         self.hide_pages_except(&self.split.pages.clone());
         for (id, rect) in self.split.pages.clone().into_iter().zip(self.split.rects()) {
+            if !self.started.contains(&id) {
+                continue;
+            }
             if let Err(error) = self.open(id, rect) {
                 self.window.set_error(
                     format!(
@@ -444,6 +460,8 @@ impl App {
                 );
             }
         }
+        // What could not open, or closed while it was out of sight, has to be started again.
+        self.started.retain(|id| self.pages.contains_key(id));
         self.refresh_list();
     }
 
@@ -664,6 +682,7 @@ impl App {
     fn suspend_account(&mut self, id: i32) {
         self.split.close_account(id);
         self.suspend(id);
+        self.started.remove(&id);
         if self.window.get_panel() == Panel::Page {
             self.show_page();
         } else {
@@ -707,6 +726,7 @@ impl App {
         }
         for id in idle {
             self.suspend(id);
+            self.started.remove(&id);
         }
         self.refresh_list();
     }
@@ -804,6 +824,9 @@ impl App {
         let on_screen = self.window.get_panel() == Panel::Page && self.split.contains(id);
         if on_screen && self.drag.is_none() {
             self.show_page();
+        } else if !self.split.contains(id) {
+            self.started.remove(&id);
+            self.refresh_list();
         }
     }
 
@@ -1022,7 +1045,7 @@ impl App {
             }
             None => {
                 let id = self.config.add(draft);
-                self.select(id);
+                self.start(id);
                 id
             }
         };
@@ -1050,6 +1073,7 @@ impl App {
                 match action {
                     Some(MenuAction::Edit) if is_group => app.edit_group(id),
                     Some(MenuAction::Edit) => app.edit_account(id),
+                    Some(MenuAction::Start) => app.start(id),
                     Some(MenuAction::Suspend) => app.suspend_account(id),
                     Some(MenuAction::ToggleSound) => app.toggle_sound(id),
                     Some(MenuAction::Delete) => app.ask_to_delete(id),
@@ -1066,7 +1090,7 @@ impl App {
 
     fn ask_to_delete(&mut self, id: i32) {
         let Some(account) = self.config.get(id) else { return };
-        self.window.set_to_delete(self.account_row_at(account, 88.0 / LIST_PHOTO));
+        self.window.set_to_delete(self.account_row_at(account, LARGE_PHOTO / LIST_PHOTO));
         self.close_crop();
         self.hide_pages();
         self.window.set_error(Default::default());
@@ -1620,8 +1644,10 @@ impl App {
         let panes = order.into_iter().filter_map(|id| {
             let place = split.pages.iter().position(|page| *page == id)?;
             let [x, y, width, height] = self.pane_area(rects[place]);
+            let waits = self.drag.is_none() && !self.pages.contains_key(&id);
+            let zoom = if waits { LARGE_PHOTO / LIST_PHOTO } else { 1.0 };
             Some(PaneView {
-                item: self.config.get(id).map(|a| self.account_row(a)).unwrap_or_default(),
+                item: self.config.get(id).map(|a| self.account_row_at(a, zoom)).unwrap_or_default(),
                 x,
                 y,
                 width,

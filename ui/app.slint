@@ -13,7 +13,7 @@ export enum RowKind { account, member, separator, folder }
 // What a closed folder shows of each account inside.
 export struct Mini { id: int, photo: image, has-photo: bool }
 
-export enum MenuAction { edit, suspend, toggle-sound, delete, cut, copy, paste, select-all }
+export enum MenuAction { edit, start, suspend, toggle-sound, delete, cut, copy, paste, select-all }
 
 struct MenuEntry {
     action: MenuAction,
@@ -198,6 +198,7 @@ global Icons {
     out property <string> desktop: "\u{e7f4}";
     out property <string> phone: "\u{e8ea}";
     out property <string> suspend: "\u{e708}";
+    out property <string> start: "\u{e768}";
     out property <string> silent: "\u{e74f}";
     out property <string> delete: "\u{e74d}";
     out property <string> cut: "\u{e8c6}";
@@ -248,6 +249,7 @@ component Pressable inherits Rectangle {
     in property <bool> is-page;
     private property <bool> dragged;
     callback clicked();
+    callback double-clicked();
     // Where the right button was used, in the window.
     callback menu(x: length, y: length);
 
@@ -273,6 +275,7 @@ component Pressable inherits Rectangle {
         touch := TouchArea {
             mouse-cursor: root.dragged && Drag.active ? grabbing : default;
             clicked => { if (!root.dragged) { root.clicked(); } }
+            double-clicked => { root.double-clicked(); }
             pointer-event(event) => {
                 if (event.button == PointerEventButton.right) {
                     if (event.kind == PointerEventKind.up && self.has-hover) {
@@ -771,6 +774,7 @@ component RowView inherits Rectangle {
     callback select();
     callback toggle();
     callback edit();
+    callback start();
     callback toggle-sound();
     callback menu(x: length, y: length);
     private property <bool> is-account: item.kind == RowKind.account || item.kind == RowKind.member;
@@ -813,6 +817,7 @@ component RowView inherits Rectangle {
             selected: root.selected;
             logo-place: root.logo-place;
             clicked => { root.select(); }
+            double-clicked => { root.start(); }
             toggle-sound => { root.toggle-sound(); }
             menu(x, y) => { root.menu(x, y); }
         }
@@ -1013,6 +1018,86 @@ component Pane inherits Rectangle {
         color: Brand.dim;
         wrap: word-wrap;
         horizontal-alignment: center;
+    }
+}
+
+// Where the page of a suspended account would be. A click on the wrong account loads nothing.
+component StartView inherits Rectangle {
+    in property <PaneView> pane;
+    in property <LogoPlace> logo-place;
+    callback select();
+    callback start();
+
+    border-radius: 10px;
+    background: Brand.card;
+    init => {
+        if (pane.active) {
+            button.focus();
+        }
+    }
+
+    TouchArea { clicked => { root.select(); } }
+    VerticalLayout {
+        padding: 10px;
+        alignment: center;
+        spacing: 6px;
+        // Four pages in a small window leave no room for it.
+        if root.height >= 270px: HorizontalLayout {
+            alignment: center;
+            Avatar {
+                size: 88px;
+                id: pane.item.id;
+                initials: pane.item.initials;
+                photo: pane.item.photo;
+                has-photo: pane.item.has-photo;
+                logo: pane.item.logo;
+                has-logo: pane.item.has-logo;
+                logo-place: root.logo-place;
+            }
+        }
+        Rectangle { height: 6px; }
+        Text {
+            text: pane.item.name;
+            font-size: 20px;
+            font-weight: 600;
+            color: Brand.ink;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+        Text { text: @tr("Suspendida"); color: Brand.dim; horizontal-alignment: center; }
+        Rectangle { height: 10px; }
+        HorizontalLayout {
+            alignment: center;
+            button := Pressable {
+                width: Math.max(180px, caption.preferred-width);
+                height: 50px;
+                border-radius: 14px;
+                label: @tr("Iniciar");
+                background: Brand.ink;
+                opacity: self.hovered ? 0.85 : 1;
+                clicked => { root.start(); }
+                caption := HorizontalLayout {
+                    padding-left: 24px;
+                    padding-right: 28px;
+                    spacing: 12px;
+                    alignment: center;
+                    Text {
+                        text: Icons.start;
+                        font-family: Icons.font;
+                        font-size: 15px;
+                        color: Brand.card;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: button.label;
+                        font-size: 16px;
+                        font-weight: 600;
+                        color: Brand.card;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -2591,7 +2676,8 @@ export component MenuWindow inherits Window {
             { action: MenuAction.edit, icon: Icons.edit, text: @tr("Editar grupo") },
         ] : [
             { action: MenuAction.edit, icon: Icons.edit, text: @tr("Editar cuenta") },
-            { action: MenuAction.suspend, icon: Icons.suspend, text: @tr("Suspender"), disabled: !item.loaded },
+            item.loaded ? { action: MenuAction.suspend, icon: Icons.suspend, text: @tr("Suspender") }
+                : { action: MenuAction.start, icon: Icons.start, text: @tr("Iniciar") },
             {
                 action: MenuAction.toggle-sound,
                 icon: item.silent ? Icons.volumes[2] : Icons.silent,
@@ -2653,6 +2739,8 @@ export component MainWindow inherits Window {
     out property <length> content-radius: content.border-radius;
 
     callback select(int);
+    // Loads a suspended account.
+    callback start-account(int);
     callback back();
     callback reload();
     callback suspend(int);
@@ -2767,6 +2855,7 @@ export component MainWindow inherits Window {
                             selected: item.id == root.selected;
                             logo-place: root.logo-place;
                             select => { root.select(item.id); }
+                            start => { root.start-account(item.id); }
                             toggle-sound => { root.toggle-sound(item.id); }
                             toggle => { root.toggle-folder(item.id); }
                             edit => {
@@ -2862,6 +2951,26 @@ export component MainWindow inherits Window {
                             divider: divider;
                             moved(to) => { root.move-divider(divider.vertical, to); }
                             reset => { root.reset-divider(divider.vertical); }
+                        }
+                    }
+
+                    if panel == Panel.page && !arranging: Rectangle {
+                        for pane in panes: Rectangle {
+                            // Below the bar and inside the frame that a page has among others.
+                            private property <length> frame: panes.length > 1 ? 2px : 0px;
+                            private property <length> bar: panes.length > 1 ? 32px : 0px;
+                            x: pane.x + frame;
+                            y: pane.y + bar;
+                            width: pane.width - 2 * frame;
+                            height: pane.height - bar - frame;
+                            if pane.item.id != 0 && !pane.item.loaded: StartView {
+                                width: 100%;
+                                height: 100%;
+                                pane: pane;
+                                logo-place: root.logo-place;
+                                select => { root.select(pane.item.id); }
+                                start => { root.start-account(pane.item.id); }
+                            }
                         }
                     }
 
