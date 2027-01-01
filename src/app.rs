@@ -64,6 +64,8 @@ const NOTICE_PHOTO: f32 = 48.0;
 const NOTICE_PICTURE: u32 = 96;
 /// How long a page takes to count the messages that were waiting.
 const UNREAD_DELAY: Duration = Duration::from_secs(15);
+/// Longer sounds are not alerts. WebView2 takes some seconds to tell that a sound ended.
+const SHORT_SOUND: Duration = Duration::from_secs(6);
 const SUSPEND_CHECK_INTERVAL: Duration = Duration::from_secs(10);
 /// Short, so the pages are back at once when the window is uncovered.
 const SIGHT_CHECK_INTERVAL: Duration = Duration::from_millis(250);
@@ -93,6 +95,10 @@ struct LoadedPage {
     unread: u32,
     /// It announces its messages, so its title is not needed to know about them.
     tells_messages: bool,
+    /// When it started to sound, if nobody was looking at it.
+    sound_since: Option<Instant>,
+    /// The last notice that only said there was something new.
+    told: Option<Instant>,
 }
 
 /// What the open form will do to the photo when it is saved.
@@ -133,6 +139,8 @@ struct App {
     /// Accounts whose page opens when they are on screen: the user started them and nothing
     /// suspended them since. Some changes close a page only to open it again.
     started: HashSet<i32>,
+    /// Accounts just added.
+    never_opened: HashSet<i32>,
     /// Where to return when a suspended account is opened again.
     last_urls: HashMap<i32, Url>,
     /// The accounts on screen.
@@ -203,6 +211,7 @@ pub fn run(data_dir: PathBuf, config: Config) -> Result<Option<PathBuf>, Platfor
             config,
             pages: HashMap::new(),
             started: HashSet::new(),
+            never_opened: HashSet::new(),
             last_urls: HashMap::new(),
             split: Split::default(),
             recent: Vec::new(),
@@ -588,7 +597,15 @@ impl App {
         let url = self.last_urls.get(&id).unwrap_or(&account.url).as_str();
         let (profile, mode, dark) = (account.profile(), account.mode, self.dark);
         let sound = account.sound;
-        let options = PageOptions { profile: &profile, url, mode, placement, dark, sound };
+        let options = PageOptions {
+            profile: &profile,
+            url,
+            mode,
+            placement,
+            dark,
+            sound,
+            messages_from: account.notices.then_some(&account.url),
+        };
         let this = self.this.clone();
         let on_logo = move |address, png: Vec<u8>| {
             let this = this.clone();
@@ -613,7 +630,7 @@ impl App {
             let this = this.clone();
             Timer::single_shot(Duration::ZERO, move || {
                 if let Some(app) = this.upgrade() {
-                    app.borrow().refresh_list();
+                    app.borrow_mut().sound_changed(id);
                 }
             });
         };
@@ -661,8 +678,8 @@ impl App {
                 "the window is not ready yet",
                 "a janela ainda não está pronta",
             ]))??;
-        if account.notices {
-            // Without it, the site asks the user.
+        if self.never_opened.remove(&id) && account.notices {
+            // Without it, the site asks later.
             let _ = page.allow_messages(&account.url);
         }
         self.pages.insert(
@@ -674,6 +691,8 @@ impl App {
                 opened: Instant::now(),
                 unread: 0,
                 tells_messages: false,
+                sound_since: None,
+                told: None,
             },
         );
         Ok(())
@@ -781,25 +800,56 @@ impl App {
         let count = unread(title);
         let has_more = count > loaded.unread;
         loaded.unread = count;
-        // At first, the page is only counting the old ones.
-        if !has_more || loaded.opened.elapsed() < UNREAD_DELAY {
-            return;
+        if has_more {
+            self.something_new(id);
         }
+    }
+
+    /// A page started or stopped playing sound. One that plays something short while nobody looks
+    /// at it is usually telling about a message.
+    fn sound_changed(&mut self, id: i32) {
+        self.refresh_list();
+        let is_away = self.announces(id);
+        let Some(loaded) = self.pages.get_mut(&id) else { return };
+        if loaded.page.is_playing_audio() {
+            loaded.sound_since = is_away.then(Instant::now);
+        } else if loaded.sound_since.take().is_some_and(|since| since.elapsed() < SHORT_SOUND) {
+            self.something_new(id);
+        }
+    }
+
+    /// An account has something new, and all that is known is that. Lente does not look for it in
+    /// the page: it only uses what the page tells the browser.
+    fn something_new(&self, id: i32) {
         let this = self.this.clone();
-        // The site can be about to announce it.
+        // The site can be about to announce it, which is better.
         Timer::single_shot(Duration::from_secs(1), move || {
             let Some(app) = this.upgrade() else { return };
             let mut app = app.borrow_mut();
-            let Some(loaded) = app.pages.get(&id) else { return };
-            let count = loaded.unread;
-            let is_known = loaded.tells_messages
-                || app.config.get(id).is_some_and(|account| links::is_whatsapp(&account.url));
-            if count == 0 || is_known || !app.announces(id) {
+            let is_away = app.announces(id);
+            let Some(loaded) = app.pages.get_mut(&id) else { return };
+            // At first, the page is only counting the old messages.
+            let is_old = loaded.opened.elapsed() < UNREAD_DELAY;
+            // The title and the sound can tell about the same message.
+            let is_told = loaded.told.is_some_and(|told| told.elapsed() < SHORT_SOUND);
+            if !is_away || is_old || is_told || loaded.tells_messages {
                 return;
             }
+            loaded.told = Some(Instant::now());
+            let count = loaded.unread;
             let title = tr(["Tienes novedades", "You have something new", "Você tem novidades"]);
-            let waiting = tr(["sin leer", "unread", "não lidas"]);
-            app.announce(id, None, title, &format!("{count} {waiting}"), None);
+            let mut body = match count {
+                0 => tr(["Sonó un aviso.", "An alert sounded.", "Um aviso tocou."]).to_owned(),
+                _ => format!("{count} {}.", tr(["sin leer", "unread", "não lidas"])),
+            };
+            if app.config.get(id).is_some_and(|account| links::is_whatsapp(&account.url)) {
+                body.push_str(tr([
+                    " Para leerlo aquí, activa los avisos en WhatsApp.",
+                    " To read it here, turn on WhatsApp notifications.",
+                    " Para ler aqui, ative os avisos no WhatsApp.",
+                ]));
+            }
+            app.announce(id, None, title, &body, None);
         });
     }
 
@@ -1313,6 +1363,7 @@ impl App {
             }
             None => {
                 let id = self.config.add(draft);
+                self.never_opened.insert(id);
                 self.start(id);
                 id
             }
@@ -1435,6 +1486,7 @@ impl App {
                         placement: Placement::default(),
                         dark: self.dark,
                         sound: Sound::default(),
+                        messages_from: None,
                     };
                     Page::open(window, &mut self.context, options, PageEvents::ignored())
                 })

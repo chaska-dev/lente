@@ -25,7 +25,7 @@ use webview2_com::{
         ICoreWebView2Profile8,
     },
     NewWindowRequestedEventHandler, NotificationReceivedEventHandler,
-    SetPermissionStateCompletedHandler, take_pwstr,
+    PermissionRequestedEventHandler, SetPermissionStateCompletedHandler, take_pwstr,
 };
 use windows::{
     Win32::{
@@ -86,6 +86,8 @@ pub struct PageOptions<'a> {
     pub placement: Placement,
     pub dark: bool,
     pub sound: Sound,
+    /// The site that can send messages without the user being asked.
+    pub messages_from: Option<&'a Url>,
 }
 
 /// What a page tells while it is loaded. Any of these can run while another page is opened.
@@ -194,7 +196,7 @@ impl Page {
         options: PageOptions,
         events: PageEvents,
     ) -> Result<Self, Error> {
-        let PageOptions { profile, url, mode, placement, dark, sound } = options;
+        let PageOptions { profile, url, mode, placement, dark, sound, messages_from } = options;
         let mut builder = WebViewBuilder::new_with_web_context(context)
             .with_profile_name(profile)
             .with_theme(theme(dark))
@@ -215,6 +217,9 @@ impl Page {
         page.watch_sound(events.on_sound)?;
         page.watch_new_windows(events.on_new_window)?;
         page.watch_title(events.on_title)?;
+        if let Some(site) = messages_from {
+            page.accept_messages(site)?;
+        }
         // Old versions of WebView2 cannot tell it, and everything else works.
         let _ = page.watch_messages(events.on_message);
         unsafe { page.view.webview().cast::<ICoreWebView2_8>()?.SetIsMuted(sound.muted)? };
@@ -379,16 +384,35 @@ impl Page {
         let mut token = 0;
         unsafe {
             webview.cast::<ICoreWebView2_24>()?.add_NotificationReceived(&received, &mut token)?;
-            let added = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(
-                |result, _| result,
-            ));
-            let script = HSTRING::from(include_str!("messages.js"));
-            webview.AddScriptToExecuteOnDocumentCreated(&script, &added)?;
         }
         Ok(())
     }
 
-    /// Lets a site send messages without asking for permission.
+    /// Says yes when the site asks for permission to send messages.
+    fn accept_messages(&self, site: &Url) -> Result<(), Error> {
+        let origin = site.origin();
+        let asked = PermissionRequestedEventHandler::create(Box::new(move |_, request| {
+            let Some(request) = request else { return Ok(()) };
+            let (mut kind, mut from) = (Default::default(), PWSTR::null());
+            unsafe {
+                request.PermissionKind(&mut kind)?;
+                request.Uri(&mut from)?;
+            }
+            let from = take_pwstr(from);
+            let is_site = Url::parse(&from).is_ok_and(|from| from.origin() == origin);
+            if kind == COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS && is_site {
+                unsafe { request.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)? };
+            }
+            Ok(())
+        }));
+        let mut token = 0;
+        unsafe { self.view.webview().add_PermissionRequested(&asked, &mut token)? };
+        Ok(())
+    }
+
+    /// Gives a site the permission to send messages before it asks. Only for an account that never
+    /// opened: some sites, such as WhatsApp, remember that they had none and would stay silent
+    /// without saying why.
     pub fn allow_messages(&self, site: &Url) -> Result<(), Error> {
         let done = SetPermissionStateCompletedHandler::create(Box::new(|result| result));
         let origin = HSTRING::from(site.origin().ascii_serialization());

@@ -104,7 +104,7 @@ Lente is one Rust program. [Slint](https://slint.dev) draws the window, and WebV
 | `src/picture.rs` | Account pictures and site logos |
 | `src/language.rs` | The language of the interface |
 | `src/links.rs` | Where a link that asks for a new window goes |
-| `src/messages.js`, `src/picture.js` | What the pages run so their messages reach the notices |
+| `src/picture.js` | How a page hands over the picture of a message |
 | `src/notice.rs` | The notices in a corner of the screen |
 | `src/menu.rs` | The menus of the rows of the list and of the links, in a window of their own |
 | `src/runtime.rs` | Installs WebView2 if it is missing |

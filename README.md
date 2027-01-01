@@ -23,7 +23,7 @@ Free and open source · 64-bit Windows 10 and 11 · [All versions](https://githu
 - **Desktop or phone format** for each account, with no emulator.
 - **Lightweight.** The app uses about 13 MB of memory, plus what each page needs. Accounts you are not looking at are suspended after 5 minutes and stay signed in; you choose the time. They load again only when you press Start.
 - **Links go to the right account.** A link to X opens in your X account. If several accounts fit, a menu asks which one; if none does, your browser opens it. Ctrl + click always uses the browser.
-- **Messages in the corner you choose.** A notice shows who wrote, in which account, and the message. Click it to open the conversation. Suspended accounts send none.
+- **Messages in the corner you choose.** A notice shows who wrote, in which account, and the message. Click it to open the conversation. If a site only plays a sound or counts unread messages, the notice just says there is something new. For WhatsApp to show the message, turn on notifications in its own settings. Suspended accounts send none.
 - **Sound for each account.** Mute it or set its volume, and see which ones are playing.
 - **A list your way.** Colored folders, separators, your own pictures, and the logo of the site in the corner you prefer.
 - **Light or dark theme**, or the one Windows uses.
