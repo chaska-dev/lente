@@ -23,7 +23,7 @@ Gratis y de código abierto · Windows 10 y 11 de 64 bits · [Todas las versione
 - **Formato PC o celular** para cada cuenta, sin emulador.
 - **Ligera.** La app usa unos 13 MB de memoria, más lo que pida cada página. Las cuentas que no miras se suspenden a los 5 minutos y conservan la sesión; tú eliges el tiempo. Solo vuelven a cargarse cuando aprietas Iniciar.
 - **Los links van a la cuenta correcta.** Un link de X se abre en tu cuenta de X. Si hay varias, un menú pregunta con cuál; si no hay ninguna, lo abre tu navegador. Ctrl + clic usa siempre el navegador.
-- **Mensajes en la esquina que elijas.** Un aviso muestra quién escribió, en qué cuenta y el mensaje. Haz clic para abrir la conversación. Si un sitio solo suena o cuenta los mensajes sin leer, el aviso dice únicamente que hay novedades. Para que WhatsApp muestre el mensaje, activa las notificaciones en sus propios ajustes. Las cuentas suspendidas no avisan.
+- **Mensajes en la esquina que elijas.** Un aviso muestra quién escribió, en qué cuenta y el mensaje. Haz clic para abrir la conversación. Si un sitio solo suena o cuenta los mensajes sin leer, el aviso dice únicamente que hay novedades. Para que WhatsApp muestre el mensaje, activa las notificaciones en sus propios ajustes. Con **Avisos privados**, en Ajustes, solo se ven el nombre y la foto que le pusiste a la cuenta. Las cuentas suspendidas no avisan.
 - **Sonido de cada cuenta.** Siléncialo o cambia su volumen, y ve cuáles están sonando.
 - **Lista a tu gusto.** Carpetas de colores, separaciones, foto propia y el logo del sitio en la esquina que prefieras.
 - **Tema claro u oscuro**, o el mismo de Windows.

@@ -224,6 +224,9 @@ pub struct Config {
     /// Where the messages of the accounts are announced.
     #[serde(default)]
     pub notices: Corner,
+    /// The notices only tell which account has something new, not who wrote nor what.
+    #[serde(default)]
+    pub private_notices: bool,
     /// Look for new versions without being asked, and announce them.
     #[serde(default = "yes")]
     pub notify_updates: bool,
@@ -248,6 +251,7 @@ impl Default for Config {
             language: Language::default(),
             site_logo: Corner::default(),
             notices: Corner::default(),
+            private_notices: false,
             notify_updates: true,
             skipped_version: None,
         }

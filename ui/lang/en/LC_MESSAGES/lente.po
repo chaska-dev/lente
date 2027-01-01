@@ -425,3 +425,9 @@ msgstr "Click the corner of the screen where you want them."
 
 msgid "Una cuenta suspendida no avisa. Para evitarlo, edítala y elige Siempre activa."
 msgstr "A suspended account sends none. To avoid it, edit it and choose Always active."
+
+msgid "Avisos privados"
+msgstr "Private notices"
+
+msgid "Solo el nombre y la foto de la cuenta, sin quién escribió ni el mensaje"
+msgstr "Only the name and the photo of the account, not who wrote nor the message"

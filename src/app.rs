@@ -323,6 +323,7 @@ fn connect(window: &MainWindow, app: &Rc<RefCell<App>>) {
     on!(on_set_language, set_language, language);
     on!(on_set_logo_place, set_logo_place, place);
     on!(on_set_notice_place, set_notice_place, place);
+    on!(on_set_private_notices, set_private_notices, private);
     on!(on_set_inside, set_inside, index, inside);
     on!(on_update, update);
     on!(on_dismiss_update, dismiss_update);
@@ -787,7 +788,7 @@ impl App {
             });
         };
         let page = self.pages.get(&id).map(|loaded| &loaded.page);
-        match page.filter(|_| !address.is_empty()) {
+        match page.filter(|_| !address.is_empty() && !self.config.private_notices) {
             // If the call fails, the message goes with it. WebView2 is then gone too.
             Some(page) => drop(page.picture(&address, NOTICE_PICTURE, show)),
             None => show(None),
@@ -837,7 +838,6 @@ impl App {
             }
             loaded.told = Some(Instant::now());
             let count = loaded.unread;
-            let title = tr(["Tienes novedades", "You have something new", "Você tem novidades"]);
             let mut body = match count {
                 0 => tr(["Sonó un aviso.", "An alert sounded.", "Um aviso tocou."]).to_owned(),
                 _ => format!("{count} {}.", tr(["sin leer", "unread", "não lidas"])),
@@ -849,11 +849,12 @@ impl App {
                     " Para ler aqui, ative os avisos no WhatsApp.",
                 ]));
             }
-            app.announce(id, None, title, &body, None);
+            app.announce(id, None, something_new(), &body, None);
         });
     }
 
-    /// Shows a notice of an account in the corner that the user chose.
+    /// Shows a notice of an account in the corner that the user chose. If the notices are private,
+    /// it only tells that the account has something new.
     fn announce(
         &mut self,
         id: i32,
@@ -864,10 +865,16 @@ impl App {
     ) {
         let account = self.config.get(id);
         let item = account.map(|account| self.account_row_at(account, NOTICE_PHOTO / LIST_PHOTO));
+        let is_private = self.config.private_notices;
+        let (title, body, picture) = match is_private {
+            true => (account.map_or("", |account| &account.name), something_new(), None),
+            false => (title, body, picture),
+        };
         let picture = picture.map(|picture| self.shown_at(&picture, NOTICE_PHOTO));
         let dark = self.dark;
         let fill = |window: &NoticeWindow| {
             window.set_item(item.unwrap_or_default());
+            window.set_is_private(is_private);
             window.set_from(title.into());
             window.set_body(body.into());
             window.set_has_picture(picture.is_some());
@@ -1778,7 +1785,19 @@ impl App {
     fn set_notice_place(&mut self, place: CornerChoice) {
         self.config.notices = place.into();
         self.save();
-        if place == CornerChoice::Hidden {
+        self.show_sample_notice();
+    }
+
+    fn set_private_notices(&mut self, private: bool) {
+        self.config.private_notices = private;
+        self.save();
+        // Those on screen can show a message.
+        self.notices.clear();
+        self.show_sample_notice();
+    }
+
+    fn show_sample_notice(&mut self) {
+        if self.config.notices == Corner::Hidden {
             return self.notices.clear();
         }
         let id = self.window.get_sample().id;
@@ -1812,6 +1831,7 @@ impl App {
         });
         self.window.set_notify_updates(self.config.notify_updates);
         self.window.set_notice_place(self.config.notices.into());
+        self.window.set_private_notices(self.config.private_notices);
         self.window.set_panel(Panel::Settings);
     }
 
@@ -2119,6 +2139,11 @@ impl From<Corner> for CornerChoice {
             Corner::Hidden => Self::Hidden,
         }
     }
+}
+
+/// What a notice tells when the message is not known, or is private.
+fn something_new() -> &'static str {
+    tr(["Tienes novedades", "You have something new", "Você tem novidades"])
 }
 
 /// How many messages wait according to a title such as "(3) Instagram".

@@ -425,3 +425,9 @@ msgstr "Clique no canto da tela onde você os quer."
 
 msgid "Una cuenta suspendida no avisa. Para evitarlo, edítala y elige Siempre activa."
 msgstr "Uma conta suspensa não avisa. Para evitar isso, edite-a e escolha Sempre ativa."
+
+msgid "Avisos privados"
+msgstr "Avisos privados"
+
+msgid "Solo el nombre y la foto de la cuenta, sin quién escribió ni el mensaje"
+msgstr "Só o nome e a foto da conta, sem quem escreveu nem a mensagem"
