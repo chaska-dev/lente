@@ -407,3 +407,9 @@ msgstr "Start"
 
 msgid "Suspendida"
 msgstr "Suspended"
+
+msgid "¿Con qué cuenta?"
+msgstr "Which account?"
+
+msgid "Abrir en el navegador"
+msgstr "Open in the browser"

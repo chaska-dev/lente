@@ -13,15 +13,17 @@ export enum RowKind { account, member, separator, folder }
 // What a closed folder shows of each account inside.
 export struct Mini { id: int, photo: image, has-photo: bool }
 
-export enum MenuAction { edit, start, suspend, toggle-sound, delete, cut, copy, paste, select-all }
+export enum MenuAction { edit, start, suspend, toggle-sound, delete, cut, copy, paste, select-all, open-link, open-in-browser }
 
 struct MenuEntry {
     action: MenuAction,
     icon: string,
     text: string,
     disabled: bool,
-    // It cannot be undone, so it is set apart from the others.
+    // It cannot be undone.
     serious: bool,
+    // A line separates it from the others.
+    apart: bool,
 }
 
 // One line of the account list. Which fields matter depends on the kind.
@@ -318,144 +320,6 @@ component Pressable inherits Rectangle {
     }
 }
 
-// The menu of Windows is always light and has another shape.
-component MenuList inherits Rectangle {
-    in property <[MenuEntry]> entries;
-    callback chosen(MenuAction);
-    callback dismissed();
-    out property <length> full-height: rows.preferred-height;
-    private property <int> current: -1;
-
-    function step(by: int) {
-        current = Math.mod(Math.max(current, by > 0 ? -1 : 0) + by, entries.length);
-    }
-    function choose(index: int) {
-        if (index >= 0 && !entries[index].disabled) {
-            root.chosen(entries[index].action);
-        }
-    }
-
-    init => { keys.focus(); }
-    keys := FocusScope {
-        key-pressed(event) => {
-            if (event.text == Key.Escape) {
-                root.dismissed();
-            } else if (event.text == Key.DownArrow) {
-                step(1);
-            } else if (event.text == Key.UpArrow) {
-                step(-1);
-            } else if (event.text == Key.Return || event.text == Key.Space) {
-                choose(current);
-            } else {
-                return reject;
-            }
-            accept
-        }
-    }
-
-    rows := VerticalLayout {
-        padding: 6px;
-        for entry[index] in entries: VerticalLayout {
-            private property <color> ink: entry.disabled ? Brand.dim.with-alpha(0.5)
-                : entry.serious ? Brand.error : Brand.ink;
-            if entry.serious: Rectangle {
-                height: 11px;
-                Rectangle { height: 1px; background: Brand.line; }
-            }
-            Rectangle {
-                height: 34px;
-                border-radius: 8px;
-                background: index != current || entry.disabled ? transparent
-                    : entry.serious ? Brand.error.with-alpha(0.12) : Brand.chosen;
-                accessible-role: button;
-                accessible-label: entry.text;
-                accessible-enabled: !entry.disabled;
-                accessible-action-default => { choose(index); }
-
-                Text {
-                    x: 10px;
-                    text: entry.icon;
-                    font-family: Icons.font;
-                    font-size: 14px;
-                    color: ink;
-                }
-                Text {
-                    x: 36px;
-                    width: parent.width - 44px;
-                    text: entry.text;
-                    color: ink;
-                    overflow: elide;
-                }
-                touch := TouchArea {
-                    changed has-hover => {
-                        if (self.has-hover) {
-                            current = index;
-                        } else if (current == index) {
-                            current = -1;
-                        }
-                    }
-                    clicked => { choose(index); }
-                }
-            }
-        }
-    }
-}
-
-component Pill inherits Pressable {
-    in property <string> text <=> root.label;
-    in property <bool> primary;
-
-    height: 34px;
-    min-width: content.preferred-width;
-    background: primary ? Brand.ink : self.hovered ? Brand.fill-hover : Brand.fill;
-
-    content := HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 14px;
-        Text {
-            text: root.label;
-            font-weight: 600;
-            color: root.primary ? Brand.card : Brand.ink;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-    }
-}
-
-// Marks the chosen button of a row, and slides when the choice changes.
-component ChoiceMark inherits Rectangle {
-    in property <int> index;
-
-    x: index * 36px;
-    width: 34px;
-    height: 34px;
-    border-radius: 9px;
-    background: Brand.ink;
-    animate x { duration: 180ms; easing: ease-in-out; }
-}
-
-component IconButton inherits Pressable {
-    in property <string> icon;
-    // A ChoiceMark is behind the button.
-    in property <bool> chosen;
-    in property <bool> small;
-    in property <length> icon-size: small ? 9px : 15px;
-
-    width: small ? 26px : 34px;
-    height: self.width;
-    background: self.hovered && !chosen ? Brand.fill : transparent;
-
-    Text {
-        text: root.icon;
-        font-family: Icons.font;
-        font-size: icon-size;
-        color: root.chosen ? Brand.card : Brand.ink;
-        animate color { duration: 180ms; }
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-}
-
 component LogoBadge inherits Rectangle {
     in property <length> size;
     in property <image> source;
@@ -519,6 +383,206 @@ component Avatar inherits Rectangle {
             ? -self.size * 0.2 : parent.height - self.size * 0.8;
         source: root.logo;
         active: root.active;
+    }
+}
+
+// An account or an action of a menu.
+component MenuLine inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> serious;
+    in property <bool> current;
+    in property <ListRow> account;
+    callback clicked();
+    callback hovered(bool);
+    private property <bool> is-account: account.id != 0;
+    private property <color> ink: !enabled ? Brand.dim.with-alpha(0.5) : serious ? Brand.error : Brand.ink;
+
+    height: is-account ? 44px : 34px;
+    border-radius: 8px;
+    background: !current || !enabled ? transparent : serious ? Brand.error.with-alpha(0.12) : Brand.chosen;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => { root.clicked(); }
+
+    if is-account: Avatar {
+        x: 8px;
+        size: 30px;
+        id: account.id;
+        initials: account.initials;
+        photo: account.photo;
+        has-photo: account.has-photo;
+    }
+    if !is-account: Text {
+        x: 10px;
+        text: icon;
+        font-family: Icons.font;
+        font-size: 14px;
+        color: ink;
+    }
+    Text {
+        x: is-account ? 48px : 36px;
+        width: parent.width - self.x - 8px;
+        text: root.text;
+        color: ink;
+        overflow: elide;
+    }
+    touch := TouchArea {
+        changed has-hover => { root.hovered(self.has-hover); }
+        clicked => { root.clicked(); }
+    }
+}
+
+// The menu of Windows is always light and has another shape.
+component MenuList inherits Rectangle {
+    in property <string> title;
+    // They go before the entries.
+    in property <[ListRow]> accounts;
+    in property <[MenuEntry]> entries;
+    // The action and, if an account was chosen, which one.
+    callback chosen(MenuAction, int);
+    callback dismissed();
+    // A longer menu scrolls.
+    out property <length> full-height: min(rows.preferred-height, 420px);
+    private property <int> current: -1;
+    private property <bool> by-keys;
+
+    function step(by: int) {
+        by-keys = true;
+        current = Math.mod(Math.max(current, by > 0 ? -1 : 0) + by, accounts.length + entries.length);
+    }
+    function point-at(index: int, hovered: bool) {
+        if (hovered) {
+            by-keys = false;
+            current = index;
+        } else if (current == index) {
+            current = -1;
+        }
+    }
+    function choose(index: int) {
+        if (index >= 0 && index < accounts.length) {
+            root.chosen(MenuAction.open-link, accounts[index].id);
+        } else if (index >= 0 && !entries[index - accounts.length].disabled) {
+            root.chosen(entries[index - accounts.length].action, 0);
+        }
+    }
+    function reveal(y: length, height: length) {
+        view.content-y = Math.clamp(view.content-y, view.height - y - height - 6px, 6px - y);
+    }
+
+    init => { keys.focus(); }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.dismissed();
+            } else if (event.text == Key.DownArrow) {
+                step(1);
+            } else if (event.text == Key.UpArrow) {
+                step(-1);
+            } else if (event.text == Key.Return || event.text == Key.Space) {
+                choose(current);
+            } else {
+                return reject;
+            }
+            accept
+        }
+    }
+
+    view := Flickable {
+        interactive: false;
+        content-height: rows.preferred-height;
+        rows := VerticalLayout {
+            padding: 6px;
+            if title != "": HorizontalLayout {
+                height: 30px;
+                padding-left: 10px;
+                Text { text: title; font-size: 12px; font-weight: 600; color: Brand.dim; vertical-alignment: center; }
+            }
+            for account[index] in accounts: MenuLine {
+                private property <bool> reached: by-keys && self.current;
+                changed reached => { if (reached) { reveal(self.y, self.height); } }
+                account: account;
+                text: account.name;
+                current: index == root.current;
+                hovered(hovered) => { point-at(index, hovered); }
+                clicked => { choose(index); }
+            }
+            for entry[index] in entries: VerticalLayout {
+                private property <int> place: accounts.length + index;
+                private property <bool> reached: by-keys && place == current;
+                changed reached => { if (reached) { reveal(self.y, self.height); } }
+                if entry.apart: Rectangle {
+                    height: 11px;
+                    Rectangle { height: 1px; background: Brand.line; }
+                }
+                MenuLine {
+                    icon: entry.icon;
+                    text: entry.text;
+                    enabled: !entry.disabled;
+                    serious: entry.serious;
+                    current: place == root.current;
+                    hovered(hovered) => { point-at(place, hovered); }
+                    clicked => { choose(place); }
+                }
+            }
+        }
+    }
+}
+
+component Pill inherits Pressable {
+    in property <string> text <=> root.label;
+    in property <bool> primary;
+
+    height: 34px;
+    min-width: content.preferred-width;
+    background: primary ? Brand.ink : self.hovered ? Brand.fill-hover : Brand.fill;
+
+    content := HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text {
+            text: root.label;
+            font-weight: 600;
+            color: root.primary ? Brand.card : Brand.ink;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Marks the chosen button of a row, and slides when the choice changes.
+component ChoiceMark inherits Rectangle {
+    in property <int> index;
+
+    x: index * 36px;
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    background: Brand.ink;
+    animate x { duration: 180ms; easing: ease-in-out; }
+}
+
+component IconButton inherits Pressable {
+    in property <string> icon;
+    // A ChoiceMark is behind the button.
+    in property <bool> chosen;
+    in property <bool> small;
+    in property <length> icon-size: small ? 9px : 15px;
+
+    width: small ? 26px : 34px;
+    height: self.width;
+    background: self.hovered && !chosen ? Brand.fill : transparent;
+
+    Text {
+        text: root.icon;
+        font-family: Icons.font;
+        font-size: icon-size;
+        color: root.chosen ? Brand.card : Brand.ink;
+        animate color { duration: 180ms; }
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
 }
 
@@ -2654,13 +2718,16 @@ component SettingsPanel inherits VerticalLayout {
     }
 }
 
-// The menu of a row. It is a window of its own because the pages cover what the main one draws.
+// The menu of a row or of a link. It is a window of its own because the pages cover what the main
+// one draws.
 export component MenuWindow inherits Window {
     in property <ListRow> item;
+    // Only for a link: the accounts that can open it.
+    in property <[ListRow]> accounts;
     callback chosen <=> list.chosen;
     callback dismissed <=> list.dismissed;
     // Before it is shown, to find where it fits.
-    out property <length> full-width: 208px;
+    out property <length> full-width: accounts.length > 0 ? 240px : 208px;
     out property <length> full-height: list.full-height;
 
     public function set-dark(dark: bool) { Brand.dark = dark; }
@@ -2672,7 +2739,11 @@ export component MenuWindow inherits Window {
     background: Brand.card;
 
     list := MenuList {
-        entries: item.kind == RowKind.folder || item.kind == RowKind.separator ? [
+        title: root.accounts.length > 0 ? @tr("¿Con qué cuenta?") : "";
+        accounts: root.accounts;
+        entries: root.accounts.length > 0 ? [
+            { action: MenuAction.open-in-browser, icon: Icons.globe, text: @tr("Abrir en el navegador"), apart: true },
+        ] : item.kind == RowKind.folder || item.kind == RowKind.separator ? [
             { action: MenuAction.edit, icon: Icons.edit, text: @tr("Editar grupo") },
         ] : [
             { action: MenuAction.edit, icon: Icons.edit, text: @tr("Editar cuenta") },
@@ -2683,7 +2754,7 @@ export component MenuWindow inherits Window {
                 icon: item.silent ? Icons.volumes[2] : Icons.silent,
                 text: item.silent ? @tr("Activar el sonido") : @tr("Silenciar"),
             },
-            { action: MenuAction.delete, icon: Icons.delete, text: @tr("Eliminar cuenta"), serious: true },
+            { action: MenuAction.delete, icon: Icons.delete, text: @tr("Eliminar cuenta"), serious: true, apart: true },
         ];
     }
 }
@@ -2783,6 +2854,7 @@ export component MainWindow inherits Window {
     callback drag();
     callback content-changed();
 
+    public function open-in-browser(url: string) { Platform.open-url(url); }
     public function set-dark(dark: bool) {
         Brand.dark = dark;
         Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;

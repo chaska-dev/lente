@@ -27,20 +27,21 @@ use url::Url;
 use wry::WebContext;
 
 use crate::{
-    browser::{self, Area, Page, PageEvents, PageOptions, Placement},
+    browser::{self, Area, NewWindow, Page, PageEvents, PageOptions, Placement},
     config::{
         Account, AccountDraft, Config, GroupColor, GroupStyle, LogoSource, Place, Row, SiteLogo,
         Sound, Theme, ViewMode, parse_url,
     },
     language::{self, Language, tr},
+    links::{self, Target},
     menu::{self, Menu},
     picture::{self, Crop, Kind, Original, Picture},
     sight,
     split::{Division, EMPTY, MAX_PAGES, Rect, Split},
     ui::{
         AccountForm, DividerView, Drag, DropPlace, GroupForm, GroupItem, GroupMember,
-        LanguageChoice, ListRow, Logic, LogoKind, LogoPlace, MainWindow, MenuAction, Mini,
-        PageDivision, PaneView, Panel, RowKind, Sites, ThemeChoice, UpdateState,
+        LanguageChoice, ListRow, Logic, LogoKind, LogoPlace, MainWindow, MenuAction, MenuWindow,
+        Mini, PageDivision, PaneView, Panel, RowKind, Sites, ThemeChoice, UpdateState,
     },
     update::{self, Release},
 };
@@ -125,6 +126,8 @@ struct App {
     last_urls: HashMap<i32, Url>,
     /// The accounts on screen.
     split: Split,
+    /// The accounts in the order they were last used, from the latest.
+    recent: Vec<i32>,
     drag: Option<PageDrag>,
     /// Since when nobody can see the window.
     unseen_since: Option<Instant>,
@@ -189,6 +192,7 @@ pub fn run(data_dir: PathBuf, config: Config) -> Result<Option<PathBuf>, Platfor
             started: HashSet::new(),
             last_urls: HashMap::new(),
             split: Split::default(),
+            recent: Vec::new(),
             drag: None,
             menu: None,
             menus_opened: 0,
@@ -419,8 +423,14 @@ impl App {
 
     fn select(&mut self, id: i32) {
         self.split.select(id);
+        self.used(id);
         self.show_page();
         self.focus_page();
+    }
+
+    fn used(&mut self, id: i32) {
+        self.recent.retain(|other| *other != id);
+        self.recent.insert(0, id);
     }
 
     /// Loads the page of an account and shows it.
@@ -546,6 +556,7 @@ impl App {
             && self.selected() != Some(id)
         {
             self.split.select(id);
+            self.used(id);
             self.refresh_list();
         }
     }
@@ -590,10 +601,20 @@ impl App {
                 }
             });
         };
+        let this = self.this.clone();
+        let on_new_window = move |window| {
+            let this = this.clone();
+            Timer::single_shot(Duration::ZERO, move || {
+                if let Some(app) = this.upgrade() {
+                    app.borrow_mut().new_window(id, window);
+                }
+            });
+        };
         let events = PageEvents {
             on_logo: Box::new(on_logo),
             on_focus: Box::new(on_focus),
             on_sound: Box::new(on_sound),
+            on_new_window: Box::new(on_new_window),
         };
         let page = self
             .window
@@ -606,6 +627,66 @@ impl App {
             ]))??;
         self.pages.insert(id, LoadedPage { page, mode, hidden_since: None });
         Ok(())
+    }
+
+    /// A page asked for another window. The links that the user opens go where they belong.
+    fn new_window(&mut self, from: i32, window: NewWindow) {
+        let url = window.url.clone();
+        if !window.by_user || window.is_popup || !matches!(url.scheme(), "http" | "https") {
+            return self.open_window(window);
+        }
+        if window.with_ctrl {
+            return self.open_in_browser(&url);
+        }
+        let to = links::destination(&url);
+        let current = self.pages.get(&from).and_then(|loaded| loaded.page.url());
+        match links::target(&self.config.accounts, from, current.as_ref(), &to) {
+            Target::Same => self.open_link(from, &to),
+            Target::Accounts(ids) => match ids[..] {
+                [id] => self.open_link(id, &to),
+                _ => self.ask_for_account(ids, url, to),
+            },
+            Target::Window => self.open_window(window),
+            // The pages that redirect also warn about dangerous sites, so they are not skipped.
+            Target::Browser => self.open_in_browser(&url),
+        }
+    }
+
+    fn open_window(&self, window: NewWindow) {
+        if let Err(error) = window.open() {
+            self.window.set_error(error.to_string().into());
+        }
+    }
+
+    fn open_in_browser(&self, url: &Url) {
+        self.window.invoke_open_in_browser(url.as_str().into());
+    }
+
+    /// Opens a link in an account, and starts it if it is suspended.
+    fn open_link(&mut self, id: i32, url: &Url) {
+        let url = links::for_account(url);
+        let opened = self.pages.get(&id).map(|loaded| loaded.page.go_to(&url));
+        if opened.is_none() {
+            self.last_urls.insert(id, url);
+        }
+        self.start(id);
+        if let Some(Err(error)) = opened {
+            self.window.set_error(error.to_string().into());
+        }
+    }
+
+    /// Several accounts can open the link, so the user chooses. `url` is how the page had it.
+    fn ask_for_account(&mut self, mut ids: Vec<i32>, url: Url, to: Url) {
+        let recent = &self.recent;
+        ids.sort_by_key(|id| recent.iter().position(|other| other == id).unwrap_or(usize::MAX));
+        let accounts = ids.iter().filter_map(|id| self.config.get(*id));
+        let accounts = model(accounts.map(|account| self.account_row(account)));
+        let fill = move |menu: &MenuWindow| menu.set_accounts(accounts);
+        self.show_menu(fill, None, move |app, action, id| match action {
+            MenuAction::OpenLink => app.open_link(id, &to),
+            MenuAction::OpenInBrowser => app.open_in_browser(&url),
+            _ => {}
+        });
     }
 
     /// Keeps the logo of the account's own site. Other sites, such as a login page, do not count.
@@ -1055,14 +1136,35 @@ impl App {
     }
 
     fn open_menu(&mut self, row: ListRow, x: f32, y: f32) {
+        let id = row.id;
+        let is_group = matches!(row.kind, RowKind::Folder | RowKind::Separator);
+        let fill = move |menu: &MenuWindow| menu.set_item(row);
+        self.show_menu(fill, Some((x, y)), move |app, action, _| match action {
+            MenuAction::Edit if is_group => app.edit_group(id),
+            MenuAction::Edit => app.edit_account(id),
+            MenuAction::Start => app.start(id),
+            MenuAction::Suspend => app.suspend_account(id),
+            MenuAction::ToggleSound => app.toggle_sound(id),
+            MenuAction::Delete => app.ask_to_delete(id),
+            // The others are for text and links.
+            _ => {}
+        });
+    }
+
+    /// Opens a menu at a point of the window, or where the pointer is. `act` gets what was chosen.
+    fn show_menu(
+        &mut self,
+        fill: impl FnOnce(&MenuWindow),
+        at: Option<(f32, f32)>,
+        act: impl Fn(&mut Self, MenuAction, i32) + 'static,
+    ) {
         self.menu = None;
         self.menus_opened += 1;
         let number = self.menus_opened;
-        let id = row.id;
-        let is_group = matches!(row.kind, RowKind::Folder | RowKind::Separator);
         let this = self.this.clone();
-        let done = move |action| {
-            let this = this.clone();
+        let act = Rc::new(act);
+        let done = move |chosen| {
+            let (this, act) = (this.clone(), act.clone());
             // The menu cannot be destroyed while it is telling this.
             Timer::single_shot(Duration::ZERO, move || {
                 let Some(app) = this.upgrade() else { return };
@@ -1070,19 +1172,12 @@ impl App {
                 if app.menus_opened != number || app.menu.take().is_none() {
                     return;
                 }
-                match action {
-                    Some(MenuAction::Edit) if is_group => app.edit_group(id),
-                    Some(MenuAction::Edit) => app.edit_account(id),
-                    Some(MenuAction::Start) => app.start(id),
-                    Some(MenuAction::Suspend) => app.suspend_account(id),
-                    Some(MenuAction::ToggleSound) => app.toggle_sound(id),
-                    Some(MenuAction::Delete) => app.ask_to_delete(id),
-                    // The others are for text.
-                    _ => {}
+                if let Some((action, id)) = chosen {
+                    act(&mut app, action, id);
                 }
             });
         };
-        match Menu::open(&self.window, row, self.dark, (x, y), done) {
+        match Menu::open(&self.window, fill, self.dark, at, done) {
             Ok(menu) => self.menu = Some(menu),
             Err(error) => self.window.set_error(error.to_string().into()),
         }

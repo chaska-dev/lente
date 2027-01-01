@@ -8,6 +8,7 @@ mod app;
 mod browser;
 mod config;
 mod language;
+mod links;
 mod menu;
 mod picture;
 mod runtime;

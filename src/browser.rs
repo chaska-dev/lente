@@ -17,21 +17,23 @@ use webview2_com::{
     IsDocumentPlayingAudioChangedEventHandler,
     Microsoft::Web::WebView2::Win32::{
         COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG, ICoreWebView2, ICoreWebView2_8, ICoreWebView2_13,
-        ICoreWebView2_15, ICoreWebView2Profile8,
+        ICoreWebView2_15, ICoreWebView2Deferral, ICoreWebView2NewWindowRequestedEventArgs,
+        ICoreWebView2Profile8,
     },
-    take_pwstr,
+    NewWindowRequestedEventHandler, take_pwstr,
 };
 use windows::{
     Win32::{
         Foundation::HWND,
         Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn},
         System::Com::IStream,
+        UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL},
     },
     core::{BOOL, HSTRING, Interface, PWSTR},
 };
 use wry::{
-    MemoryUsageLevel, NewWindowResponse, Rect, Theme, WebContext, WebView, WebViewBuilder,
-    WebViewBuilderExtWindows, WebViewExtWindows,
+    MemoryUsageLevel, Rect, Theme, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows,
+    WebViewExtWindows,
     dpi::{PhysicalPosition, PhysicalSize},
 };
 
@@ -89,11 +91,47 @@ pub struct PageEvents {
     pub on_focus: Box<dyn Fn()>,
     /// The page started or stopped playing sound.
     pub on_sound: Box<dyn Fn()>,
+    /// The page asked for another window, usually because of a click on a link.
+    pub on_new_window: Box<dyn Fn(NewWindow)>,
+}
+
+/// The window a page asked for. It does not open unless [`NewWindow::open`] is called, and the
+/// page waits until then or until this is dropped.
+pub struct NewWindow {
+    pub url: Url,
+    /// A click or a key asked for it, not the page on its own.
+    pub by_user: bool,
+    /// The page chose its size or place, as the windows to sign in do.
+    pub is_popup: bool,
+    /// The Ctrl key was pressed.
+    pub with_ctrl: bool,
+    request: ICoreWebView2NewWindowRequestedEventArgs,
+    deferral: ICoreWebView2Deferral,
+}
+
+impl NewWindow {
+    /// Opens it with the session of the page, which can then talk to it.
+    pub fn open(self) -> Result<(), Error> {
+        unsafe { self.request.SetHandled(false)? };
+        Ok(())
+    }
+}
+
+impl Drop for NewWindow {
+    fn drop(&mut self) {
+        // It fails only if the page is already gone.
+        let _ = unsafe { self.deferral.Complete() };
+    }
 }
 
 impl PageEvents {
     pub fn ignored() -> Self {
-        Self { on_logo: Box::new(|_, _| {}), on_focus: Box::new(|| {}), on_sound: Box::new(|| {}) }
+        Self {
+            on_logo: Box::new(|_, _| {}),
+            on_focus: Box::new(|| {}),
+            on_sound: Box::new(|| {}),
+            on_new_window: Box::new(|_| {}),
+        }
     }
 }
 
@@ -127,11 +165,7 @@ impl Page {
             .with_theme(theme(dark))
             .with_additional_browser_args(ENGINE_ARGUMENTS)
             .with_bounds(placement.area.into())
-            .with_navigation_handler(|url| is_allowed(&url))
-            // The popup keeps the profile of its opener, so "log in with…" windows work.
-            .with_new_window_req_handler(|url, _| {
-                if is_allowed(&url) { NewWindowResponse::Allow } else { NewWindowResponse::Deny }
-            });
+            .with_navigation_handler(|url| is_allowed(&url));
         if mode == ViewMode::Mobile && works_on_phones(url) {
             builder = builder.with_user_agent(mobile_user_agent(&wry::webview_version()?));
         }
@@ -144,6 +178,7 @@ impl Page {
         page.watch_logo(events.on_logo)?;
         page.watch_focus(events.on_focus)?;
         page.watch_sound(events.on_sound)?;
+        page.watch_new_windows(events.on_new_window)?;
         unsafe { page.view.webview().cast::<ICoreWebView2_8>()?.SetIsMuted(sound.muted)? };
         // The site opens once its volume is in place, or it could start too loud.
         let (webview, url) = (page.view.webview(), HSTRING::from(url));
@@ -229,6 +264,44 @@ impl Page {
                 .cast::<ICoreWebView2_8>()?
                 .add_IsDocumentPlayingAudioChanged(&changed, &mut token)?;
         }
+        Ok(())
+    }
+
+    fn watch_new_windows(&self, on_new_window: impl Fn(NewWindow) + 'static) -> Result<(), Error> {
+        let requested = NewWindowRequestedEventHandler::create(Box::new(move |_, request| {
+            let Some(request) = request else { return Ok(()) };
+            let (mut url, mut by_user) = (PWSTR::null(), BOOL::default());
+            let (mut has_size, mut has_position) = (BOOL::default(), BOOL::default());
+            let deferral = unsafe {
+                // Nothing opens if something below fails.
+                request.SetHandled(true)?;
+                request.Uri(&mut url)?;
+                request.IsUserInitiated(&mut by_user)?;
+                let features = request.WindowFeatures()?;
+                features.HasSize(&mut has_size)?;
+                features.HasPosition(&mut has_position)?;
+                request.GetDeferral()?
+            };
+            let mut url = take_pwstr(url);
+            if url.is_empty() {
+                // The page fills it afterwards.
+                url.push_str("about:blank");
+            }
+            let Some(url) = Url::parse(&url).ok().filter(|_| is_allowed(&url)) else {
+                return unsafe { deferral.Complete() };
+            };
+            on_new_window(NewWindow {
+                url,
+                by_user: by_user.as_bool(),
+                is_popup: has_size.as_bool() || has_position.as_bool(),
+                with_ctrl: unsafe { GetAsyncKeyState(i32::from(VK_CONTROL.0)) } < 0,
+                request,
+                deferral,
+            });
+            Ok(())
+        }));
+        let mut token = 0;
+        unsafe { self.view.webview().add_NewWindowRequested(&requested, &mut token)? };
         Ok(())
     }
 
@@ -324,6 +397,10 @@ impl Page {
     pub fn url(&self) -> Option<Url> {
         let url = Url::parse(&self.view.url().ok()?).ok()?;
         matches!(url.scheme(), "http" | "https").then_some(url)
+    }
+
+    pub fn go_to(&self, url: &Url) -> Result<(), Error> {
+        Ok(self.view.load_url(url.as_str())?)
     }
 
     pub fn back(&self) -> Result<(), Error> {

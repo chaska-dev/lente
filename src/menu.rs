@@ -1,4 +1,4 @@
-//! The menu of the rows of the list. The web pages cover whatever the main window draws, so it is a
+//! The menus of the rows of the list and of the links. The web pages cover whatever the main window draws, so it is a
 //! small window of its own.
 
 use std::{cell::Cell, ptr};
@@ -16,11 +16,12 @@ use slint::{
 use windows::Win32::{
     Foundation::{POINT, RECT},
     Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
+    UI::WindowsAndMessaging::GetCursorPos,
 };
 
 use crate::{
     browser,
-    ui::{ListRow, MainWindow, MenuAction, MenuWindow},
+    ui::{MainWindow, MenuAction, MenuWindow},
 };
 
 thread_local! {
@@ -53,14 +54,15 @@ impl Drop for Menu {
 }
 
 impl Menu {
-    /// Opens it at a point of the main window, in logical pixels. `done` gets what was chosen, or
-    /// nothing when the menu has to close.
+    /// Opens it at a point of the main window, in logical pixels, or where the pointer is. `fill`
+    /// says what it is about. `done` gets what was chosen and the account of that line, or nothing
+    /// when the menu has to close.
     pub fn open(
         window: &MainWindow,
-        row: ListRow,
+        fill: impl FnOnce(&MenuWindow),
         dark: bool,
-        (x, y): (f32, f32),
-        done: impl Fn(Option<MenuAction>) + Clone + 'static,
+        at: Option<(f32, f32)>,
+        done: impl Fn(Option<(MenuAction, i32)>) + Clone + 'static,
     ) -> Result<Self, PlatformError> {
         let main = window.window();
         let owner = main.with_winit_window(browser::handle).flatten();
@@ -70,16 +72,17 @@ impl Menu {
         let corner = main.with_winit_window(|window| window.inner_position().ok()).flatten();
         let corner = corner.unwrap_or_default();
         let scale = main.scale_factor();
-        menu.0.set_item(row);
+        fill(&menu.0);
         menu.0.invoke_set_dark(dark);
         let pixels = |length: f32| (length * scale).round() as i32;
-        let point = (corner.x + pixels(x), corner.y + pixels(y));
+        let point = at.map(|(x, y)| (corner.x + pixels(x), corner.y + pixels(y)));
+        let point = point.or_else(pointer).unwrap_or((corner.x, corner.y));
         let size = (pixels(menu.0.get_full_width()), pixels(menu.0.get_full_height()));
         let (x, y) = place(point, size, work_area(point));
         menu.0.window().set_position(PhysicalPosition::new(x, y));
 
         let chosen = done.clone();
-        menu.0.on_chosen(move |action| chosen(Some(action)));
+        menu.0.on_chosen(move |action, id| chosen(Some((action, id))));
         let dismissed = done.clone();
         menu.0.on_dismissed(move || dismissed(None));
         menu.0.window().on_winit_window_event(move |_, event| {
@@ -92,6 +95,13 @@ impl Menu {
         OWNER.set(0);
         shown.map(|()| menu)
     }
+}
+
+/// Where the pointer is on the screen.
+fn pointer() -> Option<(i32, i32)> {
+    let mut point = POINT::default();
+    unsafe { GetCursorPos(&mut point).ok()? };
+    Some((point.x, point.y))
 }
 
 /// The corner of a menu that opens at a point: towards the bottom right, unless it does not fit.
