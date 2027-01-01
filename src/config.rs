@@ -32,10 +32,10 @@ pub enum Theme {
     Dark,
 }
 
-/// Where the logo of the site goes on the picture of an account.
+/// Where the logo of the site goes on the picture of an account, or the notices on the screen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum SiteLogo {
+pub enum Corner {
     TopLeft,
     #[serde(alias = "top")]
     TopRight,
@@ -171,6 +171,9 @@ pub struct Account {
     /// Never suspend this account automatically.
     #[serde(default)]
     pub keep_active: bool,
+    /// Announce its messages.
+    #[serde(default = "yes")]
+    pub notices: bool,
     /// The folder that holds this account.
     #[serde(default)]
     pub group: Option<i32>,
@@ -187,6 +190,7 @@ pub struct AccountDraft {
     pub url: Url,
     pub mode: ViewMode,
     pub keep_active: bool,
+    pub notices: bool,
     pub group: Option<i32>,
     pub logo: LogoSource,
 }
@@ -216,7 +220,10 @@ pub struct Config {
     #[serde(default)]
     pub language: Language,
     #[serde(default)]
-    pub site_logo: SiteLogo,
+    pub site_logo: Corner,
+    /// Where the messages of the accounts are announced.
+    #[serde(default)]
+    pub notices: Corner,
     /// Look for new versions without being asked, and announce them.
     #[serde(default = "yes")]
     pub notify_updates: bool,
@@ -239,7 +246,8 @@ impl Default for Config {
             order: Vec::new(),
             theme: Theme::default(),
             language: Language::default(),
-            site_logo: SiteLogo::default(),
+            site_logo: Corner::default(),
+            notices: Corner::default(),
             notify_updates: true,
             skipped_version: None,
         }
@@ -302,9 +310,19 @@ impl Config {
 
     pub fn add(&mut self, draft: AccountDraft) -> i32 {
         let id = self.new_id();
-        let AccountDraft { name, url, mode, keep_active, group, logo } = draft;
+        let AccountDraft { name, url, mode, keep_active, notices, group, logo } = draft;
         let sound = Sound::default();
-        self.accounts.push(Account { id, name, url, mode, keep_active, group, logo, sound });
+        self.accounts.push(Account {
+            id,
+            name,
+            url,
+            mode,
+            keep_active,
+            notices,
+            group,
+            logo,
+            sound,
+        });
         self.repair_order();
         id
     }
@@ -322,9 +340,9 @@ impl Config {
 
     pub fn update(&mut self, id: i32, draft: AccountDraft) {
         if let Some(account) = self.accounts.iter_mut().find(|a| a.id == id) {
-            let AccountDraft { name, url, mode, keep_active, group, logo } = draft;
+            let AccountDraft { name, url, mode, keep_active, notices, group, logo } = draft;
             let sound = account.sound;
-            *account = Account { id, name, url, mode, keep_active, group, logo, sound };
+            *account = Account { id, name, url, mode, keep_active, notices, group, logo, sound };
             self.repair_order();
         }
     }
@@ -555,6 +573,7 @@ mod tests {
             url: parse_url("instagram.com").unwrap(),
             mode: ViewMode::Mobile,
             keep_active: true,
+            notices: true,
             group: None,
             logo: LogoSource::Site,
         }
@@ -637,7 +656,7 @@ mod tests {
         assert_eq!(config.accounts[0].sound, Sound::default());
         assert_eq!(
             (config.theme, config.language, config.site_logo),
-            (Theme::System, Language::System, SiteLogo::BottomRight)
+            (Theme::System, Language::System, Corner::BottomRight)
         );
     }
 
@@ -755,7 +774,7 @@ mod tests {
         fs::write(dir.path().join(FILE_NAME), old).unwrap();
         let config = Config::load(dir.path()).unwrap();
         assert_eq!(list(&config), "B --S A [F: C]");
-        assert_eq!(config.site_logo, SiteLogo::TopRight);
+        assert_eq!(config.site_logo, Corner::TopRight);
     }
 
     #[test]

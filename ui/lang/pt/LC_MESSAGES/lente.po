@@ -413,3 +413,15 @@ msgstr "Com qual conta?"
 
 msgid "Abrir en el navegador"
 msgstr "Abrir no navegador"
+
+msgid "Avisos de mensajes"
+msgstr "Avisos de mensagens"
+
+msgid "En la esquina que elijas en Ajustes, mientras la cuenta está iniciada"
+msgstr "No canto que você escolher em Ajustes, enquanto a conta está iniciada"
+
+msgid "Haz clic en la esquina de la pantalla donde los quieres."
+msgstr "Clique no canto da tela onde você os quer."
+
+msgid "Una cuenta suspendida no avisa. Para evitarlo, edítala y elige Siempre activa."
+msgstr "Uma conta suspensa não avisa. Para evitar isso, edite-a e escolha Sempre ativa."

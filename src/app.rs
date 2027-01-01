@@ -27,21 +27,22 @@ use url::Url;
 use wry::WebContext;
 
 use crate::{
-    browser::{self, Area, NewWindow, Page, PageEvents, PageOptions, Placement},
+    browser::{self, Area, Message, NewWindow, Page, PageEvents, PageOptions, Placement},
     config::{
-        Account, AccountDraft, Config, GroupColor, GroupStyle, LogoSource, Place, Row, SiteLogo,
+        Account, AccountDraft, Config, Corner, GroupColor, GroupStyle, LogoSource, Place, Row,
         Sound, Theme, ViewMode, parse_url,
     },
     language::{self, Language, tr},
     links::{self, Target},
     menu::{self, Menu},
+    notice::{self, MAX_NOTICES, Notice},
     picture::{self, Crop, Kind, Original, Picture},
     sight,
     split::{Division, EMPTY, MAX_PAGES, Rect, Split},
     ui::{
-        AccountForm, DividerView, Drag, DropPlace, GroupForm, GroupItem, GroupMember,
-        LanguageChoice, ListRow, Logic, LogoKind, LogoPlace, MainWindow, MenuAction, MenuWindow,
-        Mini, PageDivision, PaneView, Panel, RowKind, Sites, ThemeChoice, UpdateState,
+        AccountForm, CornerChoice, DividerView, Drag, DropPlace, GroupForm, GroupItem, GroupMember,
+        LanguageChoice, ListRow, Logic, LogoKind, MainWindow, MenuAction, MenuWindow, Mini,
+        NoticeWindow, PageDivision, PaneView, Panel, RowKind, Sites, ThemeChoice, UpdateState,
     },
     update::{self, Release},
 };
@@ -58,6 +59,11 @@ const FOLDER_PHOTO: f32 = 16.0;
 const SAMPLE_ZOOM: f32 = 2.3;
 /// The side of the picture where an account is asked about or started.
 const LARGE_PHOTO: f32 = 88.0;
+/// The side of the picture of a notice, and of the one the page gives for it, in pixels.
+const NOTICE_PHOTO: f32 = 48.0;
+const NOTICE_PICTURE: u32 = 96;
+/// How long a page takes to count the messages that were waiting.
+const UNREAD_DELAY: Duration = Duration::from_secs(15);
 const SUSPEND_CHECK_INTERVAL: Duration = Duration::from_secs(10);
 /// Short, so the pages are back at once when the window is uncovered.
 const SIGHT_CHECK_INTERVAL: Duration = Duration::from_millis(250);
@@ -82,6 +88,11 @@ struct LoadedPage {
     mode: ViewMode,
     /// `None` while the page is on screen.
     hidden_since: Option<Instant>,
+    opened: Instant,
+    /// How many messages wait, according to its title.
+    unread: u32,
+    /// It announces its messages, so its title is not needed to know about them.
+    tells_messages: bool,
 }
 
 /// What the open form will do to the photo when it is saved.
@@ -137,6 +148,8 @@ struct App {
     menu: Option<Menu>,
     /// Tells the open menu from the one before it, which can still be closing.
     menus_opened: u32,
+    /// From the oldest. At most one of each account.
+    notices: Vec<Notice>,
     /// The photo being cropped.
     original: Option<Original>,
     /// The logos the sites have.
@@ -196,6 +209,7 @@ pub fn run(data_dir: PathBuf, config: Config) -> Result<Option<PathBuf>, Platfor
             drag: None,
             menu: None,
             menus_opened: 0,
+            notices: Vec::new(),
             unseen_since: None,
             photos,
             photo_change: PhotoChange::Keep,
@@ -253,6 +267,7 @@ pub fn run(data_dir: PathBuf, config: Config) -> Result<Option<PathBuf>, Platfor
     window.run()?;
     let mut app = app.borrow_mut();
     // Pages are children of the window, so they go first.
+    app.notices.clear();
     app.pages.clear();
     Ok(app.restart.take())
 }
@@ -298,6 +313,7 @@ fn connect(window: &MainWindow, app: &Rc<RefCell<App>>) {
     on!(on_set_theme, set_theme, theme);
     on!(on_set_language, set_language, language);
     on!(on_set_logo_place, set_logo_place, place);
+    on!(on_set_notice_place, set_notice_place, place);
     on!(on_set_inside, set_inside, index, inside);
     on!(on_update, update);
     on!(on_dismiss_update, dismiss_update);
@@ -610,11 +626,31 @@ impl App {
                 }
             });
         };
+        let this = self.this.clone();
+        let on_message = move |message| {
+            let this = this.clone();
+            Timer::single_shot(Duration::ZERO, move || {
+                if let Some(app) = this.upgrade() {
+                    app.borrow_mut().message_received(id, message);
+                }
+            });
+        };
+        let this = self.this.clone();
+        let on_title = move |title: String| {
+            let this = this.clone();
+            Timer::single_shot(Duration::ZERO, move || {
+                if let Some(app) = this.upgrade() {
+                    app.borrow_mut().title_changed(id, &title);
+                }
+            });
+        };
         let events = PageEvents {
             on_logo: Box::new(on_logo),
             on_focus: Box::new(on_focus),
             on_sound: Box::new(on_sound),
             on_new_window: Box::new(on_new_window),
+            on_message: Box::new(on_message),
+            on_title: Box::new(on_title),
         };
         let page = self
             .window
@@ -625,7 +661,21 @@ impl App {
                 "the window is not ready yet",
                 "a janela ainda não está pronta",
             ]))??;
-        self.pages.insert(id, LoadedPage { page, mode, hidden_since: None });
+        if account.notices {
+            // Without it, the site asks the user.
+            let _ = page.allow_messages(&account.url);
+        }
+        self.pages.insert(
+            id,
+            LoadedPage {
+                page,
+                mode,
+                hidden_since: None,
+                opened: Instant::now(),
+                unread: 0,
+                tells_messages: false,
+            },
+        );
         Ok(())
     }
 
@@ -687,6 +737,137 @@ impl App {
             MenuAction::OpenInBrowser => app.open_in_browser(&url),
             _ => {}
         });
+    }
+
+    /// Whether the messages of an account are announced now. Those of a page that the user is
+    /// looking at are not.
+    fn announces(&self, id: i32) -> bool {
+        let is_seen = self.split.contains(id)
+            && self.window.get_panel() == Panel::Page
+            && notice::is_in_front(&self.window);
+        self.config.notices != Corner::Hidden
+            && self.config.get(id).is_some_and(|account| account.notices)
+            && !is_seen
+    }
+
+    /// A page announced a message. Its picture comes first, and then it is shown.
+    fn message_received(&mut self, id: i32, message: Message) {
+        let Some(loaded) = self.pages.get_mut(&id) else { return };
+        loaded.tells_messages = true;
+        if !self.announces(id) {
+            return message.closed();
+        }
+        let address = message.picture.clone();
+        let this = self.this.clone();
+        let show = move |pixels: Option<Vec<u8>>| {
+            Timer::single_shot(Duration::ZERO, move || {
+                let Some(app) = this.upgrade() else { return };
+                let picture = pixels.map(|pixels| picture::from_pixels(&pixels, NOTICE_PICTURE));
+                let (title, body) = (message.title.clone(), message.body.clone());
+                app.borrow_mut().announce(id, Some(message), &title, &body, picture);
+            });
+        };
+        let page = self.pages.get(&id).map(|loaded| &loaded.page);
+        match page.filter(|_| !address.is_empty()) {
+            // If the call fails, the message goes with it. WebView2 is then gone too.
+            Some(page) => drop(page.picture(&address, NOTICE_PICTURE, show)),
+            None => show(None),
+        }
+    }
+
+    /// Some sites do not announce messages, but their title says how many wait.
+    fn title_changed(&mut self, id: i32, title: &str) {
+        let Some(loaded) = self.pages.get_mut(&id) else { return };
+        let count = unread(title);
+        let has_more = count > loaded.unread;
+        loaded.unread = count;
+        // At first, the page is only counting the old ones.
+        if !has_more || loaded.opened.elapsed() < UNREAD_DELAY {
+            return;
+        }
+        let this = self.this.clone();
+        // The site can be about to announce it.
+        Timer::single_shot(Duration::from_secs(1), move || {
+            let Some(app) = this.upgrade() else { return };
+            let mut app = app.borrow_mut();
+            let Some(loaded) = app.pages.get(&id) else { return };
+            let count = loaded.unread;
+            let is_known = loaded.tells_messages
+                || app.config.get(id).is_some_and(|account| links::is_whatsapp(&account.url));
+            if count == 0 || is_known || !app.announces(id) {
+                return;
+            }
+            let title = tr(["Tienes novedades", "You have something new", "Você tem novidades"]);
+            let waiting = tr(["sin leer", "unread", "não lidas"]);
+            app.announce(id, None, title, &format!("{count} {waiting}"), None);
+        });
+    }
+
+    /// Shows a notice of an account in the corner that the user chose.
+    fn announce(
+        &mut self,
+        id: i32,
+        message: Option<Message>,
+        title: &str,
+        body: &str,
+        picture: Option<slint::Image>,
+    ) {
+        let account = self.config.get(id);
+        let item = account.map(|account| self.account_row_at(account, NOTICE_PHOTO / LIST_PHOTO));
+        let picture = picture.map(|picture| self.shown_at(&picture, NOTICE_PHOTO));
+        let dark = self.dark;
+        let fill = |window: &NoticeWindow| {
+            window.set_item(item.unwrap_or_default());
+            window.set_from(title.into());
+            window.set_body(body.into());
+            window.set_has_picture(picture.is_some());
+            window.set_picture(picture.unwrap_or_default());
+            window.invoke_set_dark(dark);
+        };
+        let mut notice = match self.notices.iter().position(|notice| notice.id == id) {
+            Some(index) => self.notices.remove(index),
+            None => {
+                let this = self.this.clone();
+                let done = move |clicked| {
+                    if let Some(app) = this.upgrade() {
+                        app.borrow_mut().notice_done(id, clicked);
+                    }
+                };
+                match Notice::new(id, done) {
+                    Ok(notice) => notice,
+                    Err(error) => return self.window.set_error(error.to_string().into()),
+                }
+            }
+        };
+        notice.fill(message, fill);
+        self.notices.push(notice);
+        if self.notices.len() > MAX_NOTICES {
+            self.notices.remove(0);
+        }
+        self.arrange_notices();
+    }
+
+    fn arrange_notices(&self) {
+        if let Err(error) = notice::arrange(&self.notices, &self.window, self.config.notices) {
+            self.window.set_error(error.to_string().into());
+        }
+    }
+
+    /// The time of a notice ended, or the user closed it or clicked on it.
+    fn notice_done(&mut self, id: i32, clicked: bool) {
+        let Some(index) = self.notices.iter().position(|notice| notice.id == id) else { return };
+        let notice = self.notices.remove(index);
+        self.arrange_notices();
+        if clicked {
+            self.window.window().with_winit_window(|window| {
+                window.set_minimized(false);
+                window.focus_window();
+            });
+            if self.config.get(id).is_some() {
+                self.start(id);
+            }
+            notice.click();
+        }
     }
 
     /// Keeps the logo of the account's own site. Other sites, such as a login page, do not count.
@@ -912,7 +1093,11 @@ impl App {
     }
 
     fn add_account(&mut self) {
-        self.open_form(AccountForm { tone: self.config.next_id(), ..Default::default() });
+        self.open_form(AccountForm {
+            tone: self.config.next_id(),
+            notices: true,
+            ..Default::default()
+        });
     }
 
     fn edit_account(&mut self, id: i32) {
@@ -923,6 +1108,7 @@ impl App {
             url: account.url.as_str().into(),
             mobile: account.mode == ViewMode::Mobile,
             keep_active: account.keep_active,
+            notices: account.notices,
             tone: id,
             photo: self.photos.get(&account.id).cloned().unwrap_or_default(),
             has_photo: self.photos.contains_key(&account.id),
@@ -1102,6 +1288,7 @@ impl App {
             url: url.clone(),
             mode: view_mode(form.mobile),
             keep_active: form.keep_active,
+            notices: form.notices,
             group: (form.group != 0).then_some(form.group),
             logo: match form.logo {
                 LogoKind::Site => LogoSource::Site,
@@ -1209,6 +1396,7 @@ impl App {
             );
         }
         self.last_urls.remove(&id);
+        self.notices.retain(|notice| notice.id != id);
         self.config.remove(id);
         self.split.close_account(id);
         self.show_page();
@@ -1529,15 +1717,21 @@ impl App {
         }
     }
 
-    fn set_logo_place(&mut self, place: LogoPlace) {
-        self.config.site_logo = match place {
-            LogoPlace::TopLeft => SiteLogo::TopLeft,
-            LogoPlace::TopRight => SiteLogo::TopRight,
-            LogoPlace::BottomLeft => SiteLogo::BottomLeft,
-            LogoPlace::BottomRight => SiteLogo::BottomRight,
-            LogoPlace::Hidden => SiteLogo::Hidden,
-        };
+    fn set_logo_place(&mut self, place: CornerChoice) {
+        self.config.site_logo = place.into();
         self.save();
+    }
+
+    /// Moves the notices to another corner and shows there how they look.
+    fn set_notice_place(&mut self, place: CornerChoice) {
+        self.config.notices = place.into();
+        self.save();
+        if place == CornerChoice::Hidden {
+            return self.notices.clear();
+        }
+        let id = self.window.get_sample().id;
+        let body = tr(["¿Nos vemos a las 8?", "See you at 8?", "Nos vemos às 8?"]);
+        self.announce(id, None, "Ana", body, None);
     }
 
     fn open_settings(&mut self) {
@@ -1565,6 +1759,7 @@ impl App {
             Language::Portuguese => LanguageChoice::Portuguese,
         });
         self.window.set_notify_updates(self.config.notify_updates);
+        self.window.set_notice_place(self.config.notices.into());
         self.window.set_panel(Panel::Settings);
     }
 
@@ -1598,13 +1793,7 @@ impl App {
         self.window.set_groups(model(
             groups.map(|group| GroupItem { id: group.id, name: group.name.as_str().into() }),
         ));
-        self.window.set_logo_place(match self.config.site_logo {
-            SiteLogo::TopLeft => LogoPlace::TopLeft,
-            SiteLogo::TopRight => LogoPlace::TopRight,
-            SiteLogo::BottomLeft => LogoPlace::BottomLeft,
-            SiteLogo::BottomRight => LogoPlace::BottomRight,
-            SiteLogo::Hidden => LogoPlace::Hidden,
-        });
+        self.window.set_logo_place(self.config.site_logo.into());
 
         self.refresh_panes();
         let selected = self.selected().and_then(|id| self.config.get(id));
@@ -1856,6 +2045,36 @@ fn is_one_site(url: &Url, known: &Url) -> bool {
     host(url) == host(known)
 }
 
+impl From<CornerChoice> for Corner {
+    fn from(choice: CornerChoice) -> Self {
+        match choice {
+            CornerChoice::TopLeft => Self::TopLeft,
+            CornerChoice::TopRight => Self::TopRight,
+            CornerChoice::BottomLeft => Self::BottomLeft,
+            CornerChoice::BottomRight => Self::BottomRight,
+            CornerChoice::Hidden => Self::Hidden,
+        }
+    }
+}
+
+impl From<Corner> for CornerChoice {
+    fn from(corner: Corner) -> Self {
+        match corner {
+            Corner::TopLeft => Self::TopLeft,
+            Corner::TopRight => Self::TopRight,
+            Corner::BottomLeft => Self::BottomLeft,
+            Corner::BottomRight => Self::BottomRight,
+            Corner::Hidden => Self::Hidden,
+        }
+    }
+}
+
+/// How many messages wait according to a title such as "(3) Instagram".
+fn unread(title: &str) -> u32 {
+    let count = title.trim_start().strip_prefix('(').and_then(|rest| rest.split_once(')'));
+    count.and_then(|(count, _)| count.trim_end_matches('+').parse().ok()).unwrap_or(0)
+}
+
 fn view_mode(mobile: bool) -> ViewMode {
     if mobile { ViewMode::Mobile } else { ViewMode::Desktop }
 }
@@ -1911,6 +2130,15 @@ mod tests {
         assert!(is_idle(Some(start), after(300), 5));
         assert!(!is_idle(None, after(9000), 5), "a visible page is never idle");
         assert!(!is_idle(Some(start), after(9000), 0), "zero disables suspension");
+    }
+
+    #[test]
+    fn titles_say_how_many_messages_wait() {
+        assert_eq!(unread("(3) Instagram"), 3);
+        assert_eq!(unread("(20+) Facebook"), 20);
+        assert_eq!(unread("Una canción (2019)"), 0);
+        assert_eq!(unread("(en vivo) Radio"), 0);
+        assert_eq!(unread(""), 0);
     }
 
     #[test]

@@ -114,6 +114,10 @@ pub fn for_account(url: &Url) -> Url {
     web
 }
 
+pub fn is_whatsapp(url: &Url) -> bool {
+    site(url) == "whatsapp.com"
+}
+
 /// What identifies a site, whatever address it is opened with. Other subdomains, such as
 /// "studio.youtube.com", are another one.
 fn site(url: &Url) -> String {
@@ -167,6 +171,7 @@ mod tests {
                 url: url(site),
                 mode: ViewMode::Desktop,
                 keep_active: false,
+                notices: true,
                 group: None,
                 logo: LogoSource::Site,
             });

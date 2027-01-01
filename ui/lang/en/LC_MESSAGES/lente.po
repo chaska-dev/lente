@@ -413,3 +413,15 @@ msgstr "Which account?"
 
 msgid "Abrir en el navegador"
 msgstr "Open in the browser"
+
+msgid "Avisos de mensajes"
+msgstr "Message notices"
+
+msgid "En la esquina que elijas en Ajustes, mientras la cuenta está iniciada"
+msgstr "In the corner you choose in Settings, while the account is started"
+
+msgid "Haz clic en la esquina de la pantalla donde los quieres."
+msgstr "Click the corner of the screen where you want them."
+
+msgid "Una cuenta suspendida no avisa. Para evitarlo, edítala y elige Siempre activa."
+msgstr "A suspended account sends none. To avoid it, edit it and choose Always active."

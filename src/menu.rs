@@ -1,5 +1,5 @@
-//! The menus of the rows of the list and of the links. The web pages cover whatever the main window draws, so it is a
-//! small window of its own.
+//! The menus of the rows of the list and of the links. The web pages cover whatever the main window
+//! draws, so each is a small window of its own.
 
 use std::{cell::Cell, ptr};
 
@@ -10,12 +10,16 @@ use slint::{
         winit::{
             event::WindowEvent,
             platform::windows::{CornerPreference, WindowAttributesExtWindows},
+            window::WindowLevel,
         },
     },
 };
 use windows::Win32::{
-    Foundation::{POINT, RECT},
-    Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
+    Foundation::{HWND, POINT, RECT},
+    Graphics::Gdi::{
+        GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+        MonitorFromWindow,
+    },
     UI::WindowsAndMessaging::GetCursorPos,
 };
 
@@ -24,19 +28,41 @@ use crate::{
     ui::{MainWindow, MenuAction, MenuWindow},
 };
 
-thread_local! {
-    /// The main window, as Windows knows it, while a menu is being created.
-    static OWNER: Cell<isize> = const { Cell::new(0) };
+/// The windows that Lente has besides the main one.
+#[derive(Clone, Copy)]
+pub enum Kind {
+    /// With its owner, as Windows knows it.
+    Menu(isize),
+    Notice,
 }
 
-/// Prepares the windows of the menus. Goes before the first window.
+thread_local! {
+    static CREATING: Cell<Option<Kind>> = const { Cell::new(None) };
+}
+
+/// Shows a window of this kind for the first time, which is when Windows creates it.
+pub fn creating<T>(kind: Kind, show: impl FnOnce() -> T) -> T {
+    CREATING.set(Some(kind));
+    let result = show();
+    CREATING.set(None);
+    result
+}
+
+/// Prepares the windows of the menus and the notices. Goes before the first window.
 pub fn set_up() -> Result<(), PlatformError> {
     BackendSelector::new()
-        .with_winit_window_attributes_hook(|attributes| match OWNER.get() {
-            0 => attributes,
+        .with_winit_window_attributes_hook(|attributes| match CREATING.get() {
+            None => attributes,
             // An owned window stays above its owner and out of the taskbar.
-            owner => attributes
+            Some(Kind::Menu(owner)) => attributes
                 .with_owner_window(owner)
+                .with_undecorated_shadow(true)
+                .with_corner_preference(CornerPreference::Round),
+            // It must not take the keyboard from what the user is doing.
+            Some(Kind::Notice) => attributes
+                .with_active(false)
+                .with_skip_taskbar(true)
+                .with_window_level(WindowLevel::AlwaysOnTop)
                 .with_undecorated_shadow(true)
                 .with_corner_preference(CornerPreference::Round),
         })
@@ -66,9 +92,9 @@ impl Menu {
     ) -> Result<Self, PlatformError> {
         let main = window.window();
         let owner = main.with_winit_window(browser::handle).flatten();
-        OWNER.set(owner.map_or(0, |handle| handle.0 as isize));
-        let menu = MenuWindow::new();
-        let menu = Self(menu?);
+        let kind = Kind::Menu(owner.map_or(0, |handle| handle.0 as isize));
+        let menu = creating(kind, MenuWindow::new)?;
+        let menu = Self(menu);
         let corner = main.with_winit_window(|window| window.inner_position().ok()).flatten();
         let corner = corner.unwrap_or_default();
         let scale = main.scale_factor();
@@ -91,9 +117,8 @@ impl Menu {
             }
             EventResult::Propagate
         });
-        let shown = menu.0.show();
-        OWNER.set(0);
-        shown.map(|()| menu)
+        creating(kind, || menu.0.show())?;
+        Ok(menu)
     }
 }
 
@@ -115,11 +140,17 @@ fn place(point: (i32, i32), size: (i32, i32), area: RECT) -> (i32, i32) {
 
 /// The monitor of a point, without the taskbar.
 fn work_area((x, y): (i32, i32)) -> RECT {
+    area(unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) })
+}
+
+/// The same for the monitor where a window is.
+pub fn work_area_of(window: HWND) -> RECT {
+    area(unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) })
+}
+
+fn area(monitor: HMONITOR) -> RECT {
     let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-    let found = unsafe {
-        let monitor = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
-        GetMonitorInfoW(monitor, ptr::from_mut(&mut info)).as_bool()
-    };
+    let found = unsafe { GetMonitorInfoW(monitor, ptr::from_mut(&mut info)).as_bool() };
     if found {
         info.rcWork
     } else {

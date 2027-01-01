@@ -6,21 +6,26 @@ use std::{
     rc::Rc,
 };
 
+use serde_json::json;
 use slint::winit_030::winit::{
     raw_window_handle::{HasWindowHandle, RawWindowHandle},
     window::Window,
 };
 use url::Url;
 use webview2_com::{
-    AddScriptToExecuteOnDocumentCreatedCompletedHandler, FaviconChangedEventHandler,
-    FocusChangedEventHandler, GetFaviconCompletedHandler,
+    AddScriptToExecuteOnDocumentCreatedCompletedHandler,
+    CallDevToolsProtocolMethodCompletedHandler, DocumentTitleChangedEventHandler,
+    FaviconChangedEventHandler, FocusChangedEventHandler, GetFaviconCompletedHandler,
     IsDocumentPlayingAudioChangedEventHandler,
     Microsoft::Web::WebView2::Win32::{
-        COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG, ICoreWebView2, ICoreWebView2_8, ICoreWebView2_13,
-        ICoreWebView2_15, ICoreWebView2Deferral, ICoreWebView2NewWindowRequestedEventArgs,
+        COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG, COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS,
+        COREWEBVIEW2_PERMISSION_STATE_ALLOW, ICoreWebView2, ICoreWebView2_8, ICoreWebView2_13,
+        ICoreWebView2_15, ICoreWebView2_24, ICoreWebView2Deferral,
+        ICoreWebView2NewWindowRequestedEventArgs, ICoreWebView2Notification, ICoreWebView2Profile4,
         ICoreWebView2Profile8,
     },
-    NewWindowRequestedEventHandler, take_pwstr,
+    NewWindowRequestedEventHandler, NotificationReceivedEventHandler,
+    SetPermissionStateCompletedHandler, take_pwstr,
 };
 use windows::{
     Win32::{
@@ -93,6 +98,34 @@ pub struct PageEvents {
     pub on_sound: Box<dyn Fn()>,
     /// The page asked for another window, usually because of a click on a link.
     pub on_new_window: Box<dyn Fn(NewWindow)>,
+    /// The page has something to tell, such as a message.
+    pub on_message: Box<dyn Fn(Message)>,
+    /// The title of the page changed. Many sites put there how many messages wait.
+    pub on_title: Box<dyn Fn(String)>,
+}
+
+/// A notification of a page.
+pub struct Message {
+    pub title: String,
+    pub body: String,
+    /// The address of its picture, often the one of who wrote. Empty if it has none.
+    pub picture: String,
+    notification: ICoreWebView2Notification,
+}
+
+// What the page learns about its notification. It can be closed by then, which is fine.
+impl Message {
+    pub fn shown(&self) {
+        let _ = unsafe { self.notification.ReportShown() };
+    }
+
+    pub fn clicked(&self) {
+        let _ = unsafe { self.notification.ReportClicked() };
+    }
+
+    pub fn closed(&self) {
+        let _ = unsafe { self.notification.ReportClosed() };
+    }
 }
 
 /// The window a page asked for. It does not open unless [`NewWindow::open`] is called, and the
@@ -131,6 +164,8 @@ impl PageEvents {
             on_focus: Box::new(|| {}),
             on_sound: Box::new(|| {}),
             on_new_window: Box::new(|_| {}),
+            on_message: Box::new(|_| {}),
+            on_title: Box::new(|_| {}),
         }
     }
 }
@@ -179,6 +214,9 @@ impl Page {
         page.watch_focus(events.on_focus)?;
         page.watch_sound(events.on_sound)?;
         page.watch_new_windows(events.on_new_window)?;
+        page.watch_title(events.on_title)?;
+        // Old versions of WebView2 cannot tell it, and everything else works.
+        let _ = page.watch_messages(events.on_message);
         unsafe { page.view.webview().cast::<ICoreWebView2_8>()?.SetIsMuted(sound.muted)? };
         // The site opens once its volume is in place, or it could start too loud.
         let (webview, url) = (page.view.webview(), HSTRING::from(url));
@@ -302,6 +340,96 @@ impl Page {
         }));
         let mut token = 0;
         unsafe { self.view.webview().add_NewWindowRequested(&requested, &mut token)? };
+        Ok(())
+    }
+
+    fn watch_title(&self, on_title: impl Fn(String) + 'static) -> Result<(), Error> {
+        let changed = DocumentTitleChangedEventHandler::create(Box::new(move |webview, _| {
+            if let Some(webview) = webview {
+                let mut title = PWSTR::null();
+                unsafe { webview.DocumentTitle(&mut title)? };
+                on_title(take_pwstr(title));
+            }
+            Ok(())
+        }));
+        let mut token = 0;
+        unsafe { self.view.webview().add_DocumentTitleChanged(&changed, &mut token)? };
+        Ok(())
+    }
+
+    fn watch_messages(&self, on_message: impl Fn(Message) + 'static) -> Result<(), Error> {
+        let received = NotificationReceivedEventHandler::create(Box::new(move |_, event| {
+            let Some(event) = event else { return Ok(()) };
+            let (mut title, mut body) = (PWSTR::null(), PWSTR::null());
+            let mut picture = PWSTR::null();
+            let notification = unsafe {
+                // Windows does not show it.
+                event.SetHandled(true)?;
+                let notification = event.Notification()?;
+                notification.Title(&mut title)?;
+                notification.Body(&mut body)?;
+                notification.IconUri(&mut picture)?;
+                notification
+            };
+            let [title, body, picture] = [title, body, picture].map(take_pwstr);
+            on_message(Message { title, body, picture, notification });
+            Ok(())
+        }));
+        let webview = self.view.webview();
+        let mut token = 0;
+        unsafe {
+            webview.cast::<ICoreWebView2_24>()?.add_NotificationReceived(&received, &mut token)?;
+            let added = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(
+                |result, _| result,
+            ));
+            let script = HSTRING::from(include_str!("messages.js"));
+            webview.AddScriptToExecuteOnDocumentCreated(&script, &added)?;
+        }
+        Ok(())
+    }
+
+    /// Lets a site send messages without asking for permission.
+    pub fn allow_messages(&self, site: &Url) -> Result<(), Error> {
+        let done = SetPermissionStateCompletedHandler::create(Box::new(|result| result));
+        let origin = HSTRING::from(site.origin().ascii_serialization());
+        unsafe {
+            let profile = self.view.webview().cast::<ICoreWebView2_13>()?.Profile()?;
+            profile.cast::<ICoreWebView2Profile4>()?.SetPermissionState(
+                COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS,
+                &origin,
+                COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+                &done,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Gets a picture of the page as a circle of this side: the color and opacity of each pixel,
+    /// or nothing if the page cannot give it.
+    pub fn picture(
+        &self,
+        address: &str,
+        side: u32,
+        done: impl FnOnce(Option<Vec<u8>>) + 'static,
+    ) -> Result<(), Error> {
+        let script = format!("({})({}, {side})", include_str!("picture.js"), json!(address));
+        let call = json!({ "expression": script, "awaitPromise": true, "returnByValue": true });
+        let received =
+            CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, answer| {
+                let pixels = result.ok().and_then(|()| {
+                    let answer: serde_json::Value = serde_json::from_str(&answer).ok()?;
+                    from_hex(answer["result"]["value"].as_str()?)
+                });
+                done(pixels.filter(|pixels| pixels.len() == (side * side * 4) as usize));
+                Ok(())
+            }));
+        unsafe {
+            self.view.webview().CallDevToolsProtocolMethod(
+                &HSTRING::from("Runtime.evaluate"),
+                &HSTRING::from(call.to_string()),
+                &received,
+            )?;
+        }
         Ok(())
     }
 
@@ -454,6 +582,17 @@ fn remove_script(webview: &ICoreWebView2, id: &str) -> windows::core::Result<()>
     unsafe { webview.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(id)) }
 }
 
+fn from_hex(text: &str) -> Option<Vec<u8>> {
+    let digit = |byte: u8| char::from(byte).to_digit(16);
+    text.as_bytes()
+        .chunks(2)
+        .map(|pair| match pair {
+            [high, low] => Some((digit(*high)? * 16 + digit(*low)?) as u8),
+            _ => None,
+        })
+        .collect()
+}
+
 fn theme(dark: bool) -> Theme {
     if dark { Theme::Dark } else { Theme::Light }
 }
@@ -503,6 +642,13 @@ mod tests {
         for url in ["file:///C:/a.txt", "ms-settings:privacy", "javascript:alert(1)", ""] {
             assert!(!is_allowed(url), "{url}");
         }
+    }
+
+    #[test]
+    fn reads_hexadecimal() {
+        assert_eq!(from_hex("00ff1a"), Some(vec![0, 255, 26]));
+        assert_eq!(from_hex("0"), None);
+        assert_eq!(from_hex("xy"), None);
     }
 
     #[test]

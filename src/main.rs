@@ -10,6 +10,7 @@ mod config;
 mod language;
 mod links;
 mod menu;
+mod notice;
 mod picture;
 mod runtime;
 mod sight;

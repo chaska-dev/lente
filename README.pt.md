@@ -23,6 +23,7 @@ Grátis e de código aberto · Windows 10 e 11 de 64 bits · [Todas as versões]
 - **Formato PC ou celular** para cada conta, sem emulador.
 - **Leve.** O app usa cerca de 13 MB de memória, mais o que cada página precisar. As contas que você não está vendo são suspensas após 5 minutos e mantêm a sessão; você escolhe o tempo. Só voltam a carregar quando você aperta Iniciar.
 - **Os links vão para a conta certa.** Um link do X abre na sua conta do X. Se houver várias, um menu pergunta com qual; se não houver nenhuma, o seu navegador abre. Ctrl + clique usa sempre o navegador.
+- **Mensagens no canto que você escolher.** Um aviso mostra quem escreveu, em qual conta e a mensagem. Clique para abrir a conversa. As contas suspensas não avisam.
 - **Som de cada conta.** Silencie ou mude o volume, e veja quais estão tocando.
 - **Lista do seu jeito.** Pastas coloridas, separadores, foto própria e o logo do site no canto que preferir.
 - **Tema claro ou escuro**, ou o mesmo do Windows.

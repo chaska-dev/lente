@@ -132,6 +132,11 @@ fn to_slint(picture: &RgbaImage) -> slint::Image {
     ))
 }
 
+/// A picture from the color and opacity of each pixel.
+pub fn from_pixels(pixels: &[u8], side: u32) -> slint::Image {
+    slint::Image::from_rgba8(SharedPixelBuffer::clone_from_slice(pixels, side, side))
+}
+
 /// A copy with the exact size it is shown at, in pixels. The window shrinks pictures without
 /// smoothing them, so big ones would look jagged. Vector pictures do not need it.
 pub fn shrink(image: &slint::Image, side: u32) -> slint::Image {
