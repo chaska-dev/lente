@@ -1,6 +1,7 @@
 import { AboutSlint, Palette, ScrollView } from "std-widgets.slint";
 
-export enum Panel { page, account, delete, group, settings }
+export enum Panel { page, account, delete, group, settings, key }
+export enum KeyTask { create, change, remove }
 export enum ThemeChoice { system, light, dark }
 export enum LanguageChoice { system, english, spanish, portuguese }
 export enum CornerChoice { top-left, top-right, bottom-left, bottom-right, hidden }
@@ -211,6 +212,8 @@ global Icons {
     out property <string> select-all: "\u{e8b3}";
     // From low to high.
     out property <[string]> volumes: ["\u{e993}", "\u{e994}", "\u{e995}"];
+    out property <string> lock: "\u{e72e}";
+    out property <string> forward: "\u{e72a}";
     out property <string> globe: "\u{e774}";
     out property <string> minimize: "\u{e921}";
     out property <string> maximize: "\u{e922}";
@@ -1535,6 +1538,11 @@ component Field inherits Rectangle {
     in-out property <string> text <=> input.text;
     in property <string> label;
     in property <string> placeholder;
+    // Shows dots instead of the text.
+    in property <bool> secret;
+    in property <bool> disabled;
+    // For a button over its end.
+    in property <length> end-room;
     callback accepted();
     private property <length> cursor-x;
     private property <length> menu-x;
@@ -1561,7 +1569,7 @@ component Field inherits Rectangle {
 
     Rectangle {
         x: 12px;
-        width: parent.width - 24px;
+        width: parent.width - 24px - end-room;
         clip: true;
 
         if input.text == "": Text {
@@ -1577,6 +1585,8 @@ component Field inherits Rectangle {
             width: max(parent.width, self.preferred-width + 2px);
             height: 100%;
             single-line: true;
+            input-type: secret ? InputType.password : InputType.text;
+            read-only: root.disabled;
             vertical-alignment: center;
             color: Brand.ink;
             selection-background-color: Brand.selection;
@@ -1602,8 +1612,8 @@ component Field inherits Rectangle {
             border-color: Brand.line;
             background: Brand.card;
             entries: [
-                { action: MenuAction.cut, icon: Icons.cut, text: @tr("Cortar"), disabled: nothing-selected },
-                { action: MenuAction.copy, icon: Icons.copy, text: @tr("Copiar"), disabled: nothing-selected },
+                { action: MenuAction.cut, icon: Icons.cut, text: @tr("Cortar"), disabled: nothing-selected || secret },
+                { action: MenuAction.copy, icon: Icons.copy, text: @tr("Copiar"), disabled: nothing-selected || secret },
                 { action: MenuAction.paste, icon: Icons.paste, text: @tr("Pegar") },
                 { action: MenuAction.select-all, icon: Icons.select-all, text: @tr("Seleccionar todo"), disabled: input.text == "" },
             ];
@@ -1859,6 +1869,224 @@ component DeletePanel inherits Rectangle {
             spacing: 8px;
             Pill { text: @tr("Cancelar"); clicked => { root.cancelled(); } }
             Pill { text: @tr("Sí, eliminar"); primary: true; clicked => { root.accepted(); } }
+        }
+    }
+}
+
+// Creates, changes or removes the key that Lente asks for.
+component KeyPanel inherits Rectangle {
+    in property <KeyTask> task;
+    in property <string> error;
+    callback save(current: string, key: string, repeated: string, is-password: bool);
+    callback cancel();
+    private property <bool> is-password;
+    private property <string> current;
+    private property <string> key;
+    private property <string> repeated;
+
+    function accept() { root.save(current, key, repeated, is-password); }
+
+    VerticalLayout {
+        x: 32px;
+        width: Math.min(parent.width - 64px, 460px);
+        padding-top: 30px;
+        spacing: 12px;
+        alignment: start;
+
+        Title {
+            text: task == KeyTask.create ? @tr("Crea tu clave")
+                : task == KeyTask.change ? @tr("Cambia tu clave")
+                : @tr("Quita el bloqueo");
+        }
+        if task != KeyTask.create: VerticalLayout {
+            spacing: 6px;
+            Label { text: @tr("Clave actual"); }
+            Field {
+                init => { self.focus(); }
+                label: @tr("Clave actual");
+                secret: true;
+                text <=> root.current;
+                accepted => { root.accept(); }
+            }
+        }
+        if task != KeyTask.remove: HorizontalLayout {
+            alignment: start;
+            Segments {
+                Segment { label: "PIN"; chosen: !is-password; clicked => { is-password = false; } }
+                Segment { label: @tr("Contraseña"); chosen: is-password; clicked => { is-password = true; } }
+            }
+        }
+        if task != KeyTask.remove: VerticalLayout {
+            spacing: 6px;
+            Label { text: is-password ? @tr("Al menos 8 caracteres") : @tr("Al menos 4 números"); }
+            Field {
+                init => { if (task == KeyTask.create) { self.focus(); } }
+                label: @tr("Clave nueva");
+                secret: true;
+                text <=> root.key;
+                accepted => { root.accept(); }
+            }
+        }
+        if task != KeyTask.remove: VerticalLayout {
+            spacing: 6px;
+            Label { text: @tr("Otra vez"); }
+            Field {
+                label: @tr("Otra vez");
+                secret: true;
+                text <=> root.repeated;
+                accepted => { root.accept(); }
+            }
+        }
+        if error != "": Text { text: error; color: Brand.error; wrap: word-wrap; }
+        if task != KeyTask.remove: Text {
+            text: @tr("Lente no guarda la clave y nadie puede recuperarla. Si la olvidas, tendrás que iniciar sesión otra vez en cada cuenta.");
+            color: Brand.dim;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            Pill {
+                text: task == KeyTask.create ? @tr("Activar bloqueo")
+                    : task == KeyTask.change ? @tr("Guardar")
+                    : @tr("Quitar bloqueo");
+                primary: true;
+                clicked => { root.accept(); }
+            }
+            Pill { text: @tr("Cancelar"); clicked => { root.cancel(); } }
+        }
+    }
+}
+
+// Takes the place of the accounts until the user writes the key.
+component LockView inherits Rectangle {
+    in property <string> error;
+    // Seconds.
+    in-out property <int> wait;
+    in property <bool> wiping;
+    callback unlock(string);
+    callback wipe();
+    private property <bool> forgot;
+    // The button that deletes waits a moment: it shows up near the one just clicked.
+    private property <bool> can-wipe;
+    private property <string> key;
+
+    function accept() {
+        if (wait == 0) {
+            root.unlock(key);
+            key = "";
+        }
+    }
+
+    Timer {
+        interval: 1s;
+        running: wait > 0;
+        triggered => { wait -= 1; }
+    }
+    Timer {
+        interval: 1500ms;
+        running: forgot && !can-wipe;
+        triggered => { can-wipe = true; }
+    }
+
+    VerticalLayout {
+        width: Math.min(parent.width - 40px, 380px);
+        x: (parent.width - self.width) / 2;
+        // Over the middle, as the title bar is above.
+        padding-bottom: 42px;
+        spacing: 14px;
+        alignment: center;
+
+        HorizontalLayout {
+            alignment: center;
+            BrandLogo { size: 72px; }
+        }
+        Title {
+            text: forgot ? @tr("¿Olvidaste la clave?") : @tr("Lente está bloqueada");
+            horizontal-alignment: center;
+            color: Brand.ink;
+        }
+        if !forgot: HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 270px;
+                height: 44px;
+                Field {
+                    init => { self.focus(); }
+                    width: 100%;
+                    height: 100%;
+                    border-radius: 11px;
+                    label: @tr("PIN o contraseña");
+                    placeholder: @tr("PIN o contraseña");
+                    secret: true;
+                    disabled: wait > 0;
+                    end-room: 34px;
+                    text <=> root.key;
+                    accepted => { root.accept(); }
+                }
+                Pressable {
+                    x: parent.width - self.width - 5px;
+                    width: 34px;
+                    height: 34px;
+                    border-radius: 8px;
+                    label: @tr("Desbloquear");
+                    background: Brand.ink;
+                    opacity: wait > 0 ? 0.45 : self.hovered ? 0.85 : 1;
+                    clicked => { root.accept(); }
+                    Text {
+                        text: Icons.forward;
+                        font-family: Icons.font;
+                        font-size: 14px;
+                        color: Brand.card;
+                    }
+                }
+            }
+        }
+        if !forgot: Text {
+            // Keeps its place when there is nothing to tell.
+            height: max(self.preferred-height, 20px);
+            text: wait > 0 ? @tr("Demasiados intentos. Espera {} s.", wait) : error;
+            color: Brand.error;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if !forgot: HorizontalLayout {
+            alignment: center;
+            Pill { text: @tr("Olvidé la clave"); clicked => { can-wipe = false; forgot = true; } }
+        }
+
+        if forgot: Text {
+            text: @tr("La clave no se puede recuperar. Para entrar sin ella, Lente borra las sesiones guardadas. Esto no se puede deshacer.");
+            color: Brand.ink;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if forgot: Text {
+            text: @tr("Tus cuentas siguen en la lista, con su nombre y su foto. Tendrás que iniciar sesión otra vez en cada una.");
+            color: Brand.dim;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if forgot && error != "": Text {
+            text: error;
+            color: Brand.error;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if forgot && wiping: Text {
+            text: @tr("Borrando las sesiones...");
+            color: Brand.ink;
+            horizontal-alignment: center;
+        }
+        if forgot && !wiping: HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            Pill { text: @tr("Volver"); primary: true; clicked => { forgot = false; } }
+            Pill {
+                text: @tr("Borrar sesiones y entrar");
+                opacity: can-wipe ? 1 : 0.45;
+                clicked => { if (can-wipe) { root.wipe(); } }
+            }
         }
     }
 }
@@ -2653,6 +2881,12 @@ component NoticeChooser inherits Rectangle {
 }
 
 component SettingsPanel inherits VerticalLayout {
+    private property <[SuspendOption]> lock-choices: [
+        { name: @tr("Nunca"), minutes: 0 },
+        { name: "5 min", minutes: 5 },
+        { name: "15 min", minutes: 15 },
+        { name: @tr("1 hora"), minutes: 60 },
+    ];
     in-out property <int> suspend-minutes;
     in-out property <ThemeChoice> theme;
     in-out property <LanguageChoice> language;
@@ -2688,6 +2922,11 @@ component SettingsPanel inherits VerticalLayout {
     callback set-notice-place(CornerChoice);
     in-out property <bool> private-notices;
     callback set-private-notices(bool);
+    in property <bool> has-lock;
+    in-out property <int> lock-minutes;
+    callback open-key-form(KeyTask);
+    callback lock();
+    callback set-lock-minutes(int);
     in property <UpdateState> update-state;
     in property <string> update-version;
     in property <string> update-error;
@@ -2789,6 +3028,36 @@ component SettingsPanel inherits VerticalLayout {
         hint: @tr("Solo el nombre y la foto de la cuenta, sin quién escribió ni el mensaje");
         checked <=> private-notices;
         toggled(on) => { set-private-notices(on); }
+    }
+    Switch {
+        label: @tr("Bloquear Lente con una clave");
+        hint: @tr("La pide al abrir la app");
+        checked: has-lock;
+        toggled => { open-key-form(has-lock ? KeyTask.remove : KeyTask.create); }
+    }
+    if has-lock: HorizontalLayout {
+        alignment: start;
+        spacing: 6px;
+        Pill { text: @tr("Cambiar clave"); clicked => { open-key-form(KeyTask.change); } }
+        Pill { text: @tr("Bloquear ahora (Ctrl + L)"); clicked => { root.lock(); } }
+    }
+    if has-lock: Text { text: @tr("Bloquear sola si no usas Lente"); }
+    if has-lock: HorizontalLayout {
+        alignment: start;
+        spacing: 6px;
+        for choice in lock-choices: Pill {
+            text: choice.name;
+            primary: lock-minutes == choice.minutes;
+            clicked => {
+                lock-minutes = choice.minutes;
+                set-lock-minutes(choice.minutes);
+            }
+        }
+    }
+    Text {
+        text: @tr("Evita que otra persona abra tus cuentas desde Lente. No cifra tus datos: no protege de un virus ni de alguien que copie los archivos desde tu usuario de Windows.");
+        wrap: word-wrap;
+        opacity: 0.8;
     }
     Text { text: @tr("Suspender una cuenta que llevas sin mirar"); wrap: word-wrap; }
     HorizontalLayout {
@@ -3066,6 +3335,21 @@ export component MainWindow inherits Window {
     callback set-notice-place(CornerChoice);
     in-out property <bool> private-notices;
     callback set-private-notices(bool);
+    // Lente asks for a key.
+    in property <bool> has-lock;
+    // And it is waiting for it.
+    in property <bool> locked;
+    in property <string> lock-error;
+    in-out property <int> lock-wait;
+    in property <bool> wiping;
+    in-out property <int> lock-minutes;
+    in property <KeyTask> key-task;
+    callback lock();
+    callback unlock(key: string);
+    callback wipe();
+    callback open-key-form(KeyTask);
+    callback save-key(task: KeyTask, current: string, key: string, repeated: string, is-password: bool);
+    callback set-lock-minutes(int);
     out property <Size> notice-size: { width: NoticeSize.width, height: NoticeSize.height };
     callback drag();
     callback content-changed();
@@ -3092,7 +3376,7 @@ export component MainWindow inherits Window {
         TitleBar {
             name: selected-name;
             browsing: root.browsing;
-            pages: panel == Panel.page ? panes.length : 0;
+            pages: panel == Panel.page && !locked ? panes.length : 0;
             division: root.division;
             can-add-page: root.can-add-page;
             divide(division) => { root.divide(division); }
@@ -3121,6 +3405,7 @@ export component MainWindow inherits Window {
         }
 
         HorizontalLayout {
+            visible: !locked;
             padding-right: 8px;
             padding-bottom: 8px;
 
@@ -3170,8 +3455,18 @@ export component MainWindow inherits Window {
                 }
                 HorizontalLayout {
                     alignment: center;
-                    if has-accounts: NewGroupButton { clicked => { root.add-group(); } }
-                    IconButton { icon: Icons.settings; label: @tr("Ajustes"); clicked => { root.open-settings(); } }
+                    if has-accounts: NewGroupButton { width: has-lock ? 24px : 34px; clicked => { root.add-group(); } }
+                    if has-lock: IconButton {
+                        width: 24px;
+                        height: 34px;
+                        icon: Icons.lock;
+                        label: @tr("Bloquear");
+                        clicked => { root.lock(); }
+                    }
+                    IconButton {
+                        width: has-lock ? 24px : 34px;
+                        height: 34px;
+                        icon: Icons.settings; label: @tr("Ajustes"); clicked => { root.open-settings(); } }
                 }
             }
 
@@ -3310,6 +3605,16 @@ export component MainWindow inherits Window {
                         delete(id) => { root.delete-group(id); }
                         set-inside(index, inside) => { root.set-inside(index, inside); }
                     }
+                    if panel == Panel.key: KeyPanel {
+                        width: 100%;
+                        height: 100%;
+                        task: root.key-task;
+                        error: root.error;
+                        save(current, key, repeated, is-password) => {
+                            root.save-key(root.key-task, current, key, repeated, is-password);
+                        }
+                        cancel => { root.open-settings(); }
+                    }
                     if panel == Panel.settings: ScrollView {
                         VerticalLayout {
                             padding: 32px;
@@ -3326,6 +3631,11 @@ export component MainWindow inherits Window {
                                 set-notice-place(place) => { root.set-notice-place(place); }
                                 private-notices <=> root.private-notices;
                                 set-private-notices(private) => { root.set-private-notices(private); }
+                                has-lock: root.has-lock;
+                                lock-minutes <=> root.lock-minutes;
+                                open-key-form(task) => { root.open-key-form(task); }
+                                lock => { root.lock(); }
+                                set-lock-minutes(minutes) => { root.set-lock-minutes(minutes); }
                                 suspend-minutes <=> root.suspend-minutes;
                                 update-state: root.update-state;
                                 update-version: root.update-version;
@@ -3344,6 +3654,17 @@ export component MainWindow inherits Window {
                 }
             }
         }
+    }
+
+    if locked: LockView {
+        y: 42px;
+        width: parent.width;
+        height: parent.height - 42px;
+        error: root.lock-error;
+        wait <=> root.lock-wait;
+        wiping: root.wiping;
+        unlock(key) => { root.unlock(key); }
+        wipe => { root.wipe(); }
     }
 
     // Follows the pointer while a row is dragged.

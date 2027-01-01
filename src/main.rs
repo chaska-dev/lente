@@ -9,6 +9,7 @@ mod browser;
 mod config;
 mod language;
 mod links;
+mod lock;
 mod menu;
 mod notice;
 mod picture;

@@ -24,6 +24,7 @@ Free and open source · 64-bit Windows 10 and 11 · [All versions](https://githu
 - **Lightweight.** The app uses about 13 MB of memory, plus what each page needs. Accounts you are not looking at are suspended after 5 minutes and stay signed in; you choose the time. They load again only when you press Start.
 - **Links go to the right account.** A link to X opens in your X account. If several accounts fit, a menu asks which one; if none does, your browser opens it. Ctrl + click always uses the browser.
 - **Messages in the corner you choose.** A notice shows who wrote, in which account, and the message. Click it to open the conversation. If a site only plays a sound or counts unread messages, the notice just says there is something new. For WhatsApp to show the message, turn on notifications in its own settings. **Private notices** in Settings shows only the name and the photo you gave the account. Suspended accounts send none.
+- **Lock with a PIN or password**, if you want it. Lente asks for it when it opens, when you press Ctrl + L, or after a while without using it. Meanwhile, no account is in sight.
 - **Sound for each account.** Mute it or set its volume, and see which ones are playing.
 - **A list your way.** Colored folders, separators, your own pictures, and the logo of the site in the corner you prefer.
 - **Light or dark theme**, or the one Windows uses.
@@ -58,7 +59,7 @@ An update replaces only the program: your accounts and sessions stay as they wer
 
 ## Your data
 
-Everything stays on your computer, in `%LOCALAPPDATA%\Lente`. Lente does not see or store your passwords, and it has no server. To find new versions it asks GitHub when it opens and once a day; you can turn that off in the settings. Anyone who can open your Windows user can open your sessions, as in a browser. Cookies are stored encrypted with Windows data protection, tied to your user; that does not protect you from a virus running in your own session.
+Everything stays on your computer, in `%LOCALAPPDATA%\Lente`. Lente does not see or store your passwords, and it has no server. To find new versions it asks GitHub when it opens and once a day; you can turn that off in the settings. Anyone who can open your Windows user can open your sessions, as in a browser. The lock of Lente stops a curious person, but it does not encrypt the data: it does not stop someone who copies the files. Cookies are stored encrypted with Windows data protection, tied to your user; that does not protect you from a virus running in your own session.
 
 SmartScreen, Microsoft's protection against dangerous sites, is on, and for that it may check the addresses you visit with Microsoft.
 

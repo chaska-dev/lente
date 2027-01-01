@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bloqueo de Lente</title>
+<style>
+*{box-sizing:border-box;min-width:0}
+body,h1,h2,p{margin:0}
+button,input{font:inherit;color:inherit;border:0;background:none;padding:0}
+button{cursor:pointer}
+button:disabled{cursor:default;opacity:.45}
+svg{display:block}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+body{--ink:#1d1d1f;background:#f6f7f6;color:#1d1d1f;font:15px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+main{max-width:1180px;margin:auto;padding:26px max(3vw,14px) 50px}
+h1{font:600 32px/1.15 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.015em;margin-bottom:8px}
+.how{color:#55565e;max-width:78ch;margin-bottom:16px;min-height:2.9em}
+.opts{display:flex;flex-wrap:wrap;gap:8px 18px;margin-bottom:14px}
+.seg{display:inline-flex;flex-wrap:wrap;background:#0000000f;border-radius:11px;padding:3px}
+.seg button{padding:7px 14px;border-radius:8px;font-size:14px;font-weight:600;color:#55565e}
+.seg [aria-pressed=true]{background:#fff;color:#1d1d1f;box-shadow:0 1px 3px #0003}
+.win{--ink:#f1f4f1;--dim:#a8b2ab;--card:#1a1d1b;--fill:#ffffff17;--fill2:#ffffff2b;--line:#ffffff2e;--ok:#86dcae;--bad:#ffaba3;--glass:#ffffff24;--bg:linear-gradient(180deg,#2a3119,#1b3226 50%,#182c33);
+ position:relative;height:640px;border-radius:12px;overflow:hidden;background:var(--bg);color:var(--ink);box-shadow:0 24px 60px #0000003d;display:grid;grid-template:42px 1fr/84px 1fr;font-size:14px}
+.light .win{--ink:#1d1d1f;--dim:#55565e;--card:#fff;--fill:#0000000d;--fill2:#0000001a;--line:#0000001f;--ok:#0a6b4f;--bad:#b3261e;--glass:#ffffffa6;--bg:linear-gradient(180deg,#ebf6cd,#c5eed8 50%,#bfe8f0)}
+.cap{grid-column:1/3;display:flex;align-items:center;font-size:13px;font-weight:600}
+.cap .l{width:84px;display:grid;place-items:center;flex:none}
+.cap .end{margin-left:auto;display:flex;gap:26px;padding-right:18px;opacity:.7;font-weight:400}
+.rail{padding:0 6px 8px;display:flex;flex-direction:column;gap:4px}
+.it{border-radius:12px;padding:6px 3px;font-size:11px;line-height:1.25;display:grid;justify-items:center;gap:4px}
+.it:hover{background:var(--fill)}.it.on{background:var(--glass)}
+.av{width:var(--s,42px);height:var(--s,42px);border-radius:50%;display:grid;place-items:center;font-weight:600;color:#1d1d1f;font-size:calc(var(--s,42px)*.36);flex:none;position:relative}
+.av.new::after{content:"";position:absolute;top:0;right:0;width:12px;height:12px;border-radius:50%;background:#36ab76;border:2px solid var(--card)}
+.foot{margin-top:auto;display:flex;justify-content:center;gap:2px}
+.ib{width:34px;height:34px;border-radius:9px;display:grid;place-items:center}
+.ib:hover{background:var(--fill2)}
+.body{margin:0 8px 8px 0;border-radius:10px;background:var(--card);overflow:auto;padding:30px 32px}
+.wide{grid-column:1/3}
+.cover{display:grid;place-items:center;align-content:center;gap:14px;text-align:center;padding:0 20px 42px}
+.cover h2{font-size:20px;font-weight:600;margin-top:4px}
+.cover p{color:var(--dim);max-width:40ch}
+.glass{background:var(--card);margin:0 8px 8px 0;border-radius:10px;padding-bottom:0}
+.key{display:flex;align-items:center;width:270px;height:44px;border-radius:11px;border:1px solid var(--line);background:var(--card);padding:0 5px 0 14px}
+.key:focus-within{border:2px solid var(--ink);padding:0 4px 0 13px}
+.key input{flex:1;outline:0;font-size:16px;height:100%}
+.key input::placeholder{color:var(--dim);opacity:1;font-size:14px}
+.key .go{width:34px;height:34px;border-radius:8px;background:var(--ink);color:var(--card);display:grid;place-items:center}
+.msg{min-height:1.5em;color:var(--bad)!important;font-size:13px}
+.link{color:var(--dim);font-size:13px;text-decoration:underline;text-underline-offset:3px}
+.link:hover{color:var(--ink)}
+.dots{display:flex;gap:12px;height:16px;align-items:center}
+.dots i{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--ink)}
+.dots i.f{background:var(--ink)}
+.pad{display:grid;grid-template-columns:repeat(3,64px);gap:10px}
+.pad button{height:52px;border-radius:14px;background:var(--glass);font-size:20px;font-weight:600;display:grid;place-items:center}
+.pad button:hover:not(:disabled){background:var(--fill2)}
+.pad .ok{background:var(--ink);color:var(--card)}.pad .ok:hover:not(:disabled){background:var(--ink)}
+.bad{animation:no .3s}
+@keyframes no{25%{transform:translateX(-7px)}75%{transform:translateX(7px)}}
+.pill{min-height:34px;padding:0 14px;border-radius:9px;background:var(--fill);font-weight:600}
+.pill:hover{background:var(--fill2)}
+.pill.p{background:var(--ink);color:var(--card)}
+.pill.d{background:#b3261e;color:#fff}
+.row{display:flex;flex-wrap:wrap;gap:6px;justify-content:inherit}
+.set{display:grid;gap:12px;align-content:start;max-width:760px}
+.set h2{font-size:20px;font-weight:600;margin-bottom:4px}
+.set p,.hint{color:var(--dim);font-size:13px;max-width:72ch}
+.sw{display:flex;align-items:center;gap:14px;text-align:left;width:100%;padding:2px 0}
+.sw span{flex:1}.sw small{display:block;font-size:12px;color:var(--dim)}
+.sw i{width:42px;height:24px;border-radius:12px;background:var(--fill2);padding:3px;flex:none}
+.sw i::after{content:"";display:block;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .12s}
+.sw[aria-checked=true] i{background:#36ab76}.sw[aria-checked=true] i::after{transform:translateX(18px)}
+.set .key{width:min(340px,100%);border-radius:9px;height:38px}
+.set label{display:grid;gap:6px}
+.set .seg{background:var(--fill);justify-self:start}
+.set .seg button{color:var(--dim)}.set .seg [aria-pressed=true]{background:var(--ink);color:var(--card);box-shadow:none}
+.page i{display:block;border-radius:12px;background:var(--fill);height:64px;margin-bottom:12px}
+.page i:first-child{height:180px}.page i:nth-child(3n+2){width:62%;height:24px}
+.toast{position:absolute;right:16px;bottom:16px;width:340px;height:96px;background:var(--card);border-radius:10px;box-shadow:0 10px 34px #0005,0 0 0 1px var(--line);display:flex;align-items:center;gap:16px;padding:0 16px;text-align:left;--s:48px}
+.toast b{display:block}
+.note{margin-top:12px;color:#55565e;max-width:82ch}
+@media(prefers-reduced-motion:reduce){.bad{animation:none}.sw i::after{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<h1>Bloqueo de Lente</h1>
+<p class="how" id="how"></p>
+<div class="opts"><div class="seg" id="opt"></div><div class="seg" id="scr"></div><div class="seg" id="thm"></div></div>
+<div class="win" id="win"></div>
+<p class="note">La clave de esta maqueta es <b>1234</b>. Cinco errores seguidos obligan a esperar.</p>
+</main>
+<script>{
+const $=id=>document.getElementById(id), KEY="1234";
+const svg=(d,s=18)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const I={lock:'<rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',go:'<path d="M5 12h14M13 6l6 6-6 6"/>',back:'<path d="M20 6H9l-6 6 6 6h11zM12 10l4 4M16 10l-4 4"/>',
+gear:'<circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',add:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 10v6M9 13h6"/>'};
+const logo=s=>`<svg width="${s}" height="${s}" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="g${s}" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#b5d15c"/><stop offset=".5" stop-color="#49c48a"/><stop offset="1" stop-color="#33b6cc"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#g${s})"/><rect x="24" y="13" width="27" height="27" rx="8" fill="#fff" fill-opacity=".45"/><rect x="13" y="24" width="27" height="27" rx="8" fill="#fff" fill-opacity=".95"/></svg>`;
+const ACC=[["Tienda","T","#ffc7b8,#ff9d9d"],["Trabajo","TR","#b5ecd9,#7fd0c8"],["Personal","P","#c3d4ff,#9fb4f5"],["Soporte","S","#ffe2a3,#ffc27a"]];
+const av=(a,n)=>`<span class="av ${n?"new":""}" style="background:linear-gradient(135deg,${a[2]})">${a[1]}</span>`;
+const OPT={
+ a:["A. Todo tapado","La ventana no muestra ninguna cuenta, ni cuántas tienes. Los avisos sí dicen cuál tiene novedades. Escribes la clave y Enter. Sirve para PIN y contraseña."],
+ b:["B. Lista a la vista","Solo se tapan las páginas. Ves tus cuentas y un punto verde en las que tienen novedades. Al elegir una, pide la clave y la abre."],
+ c:["C. Teclado numérico","Todo tapado, con botones para marcar el PIN con el mouse o una pantalla táctil. El teclado normal también sirve. Solo para PIN."]};
+const SCR={lock:"Bloqueada",app:"Abierta",set:"Ajustes",make:"Crear clave",lost:"Olvidé la clave"};
+const S={opt:"a",scr:"lock",dark:false,kind:"pin",on:true,after:"15 min",typed:"",tries:0,wait:0,acc:0,toast:true,err:""};
+for(const [k,v] of new URLSearchParams(location.hash.slice(1))) S[k]=k==="dark"?v==="1":v;
+let timer;
+const wrong=()=>{S.tries++;S.typed="";S.err=S.tries<5?"Esa no es la clave.":"";if(S.tries>=5){S.wait=30;clearInterval(timer);timer=setInterval(()=>{if(--S.wait<=0){clearInterval(timer);S.tries=0;S.wait=0;draw()}else $("win").querySelector(".msg").textContent=waitText()},1000)}draw(true)};
+const waitText=()=>`Demasiados intentos. Espera ${S.wait} s.`;
+const enter=()=>{if(S.wait||!S.typed)return;if(S.typed===KEY){S.tries=0;S.err="";S.typed="";S.scr="app";draw()}else wrong()};
+const go=s=>{S.scr=s;S.typed="";S.err="";draw()};
+const field=()=>`<form class="key" data-form="enter"><input id="k" type="password" autocomplete="off" aria-label="Clave" placeholder="PIN o contraseña" ${S.wait?"disabled":""}><button class="go" aria-label="Desbloquear" ${S.wait?"disabled":""}>${svg(I.go)}</button></form>`;
+const msg=()=>`<p class="msg" role="alert">${S.wait?waitText():S.err}</p>`;
+const lost='<button class="link" data-go="lost">Olvidé la clave</button>';
+function cover(bad){
+ const c=bad?"bad":"";
+ if(S.opt==="c")return `<div class="cover wide">${logo(52)}<h2>Lente está bloqueada</h2><div class="dots ${c}" role="img" aria-label="${S.typed.length} números escritos">${[0,1,2,3].map(i=>`<i class="${i<S.typed.length?"f":""}"></i>`).join("")}${"<i class=f></i>".repeat(Math.max(0,S.typed.length-4))}</div>${msg()}
+ <div class="pad">${[1,2,3,4,5,6,7,8,9].map(n=>`<button data-n="${n}" ${S.wait?"disabled":""}>${n}</button>`).join("")}<button data-n="x" aria-label="Borrar" ${S.wait?"disabled":""}>${svg(I.back,22)}</button><button data-n="0" ${S.wait?"disabled":""}>0</button><button class="ok" data-n="ok" aria-label="Desbloquear" ${S.wait?"disabled":""}>${svg(I.go,22)}</button></div>${lost}</div>`;
+ if(S.opt==="b"){const a=ACC[S.acc];return rail(true)+`<div class="cover glass"><div style="--s:84px">${av(a)}</div><h2>${a[0]}</h2><p>Escribe tu clave para abrirla.</p><div class="${c}">${field()}</div>${msg()}${lost}</div>`}
+ return `<div class="cover wide">${logo(72)}<h2>Lente está bloqueada</h2><div class="${c}">${field()}</div>${msg()}${lost}</div>`;
+}
+const rail=locked=>`<div class="rail">${ACC.map((a,i)=>`<button class="it ${i==S.acc&&(locked||S.scr==="app")?"on":""}" data-acc="${i}">${av(a,locked&&(i==0||i==3))}${a[0]}</button>`).join("")}<div class="foot">${locked?"":`<button class="ib" aria-label="Bloquear (Ctrl + L)" title="Bloquear (Ctrl + L)" data-go="lock">${svg(I.lock)}</button><button class="ib" aria-label="Ajustes" title="Ajustes" data-go="set">${svg(I.gear)}</button>`}</div></div>`;
+const seg=(name,items,cur)=>`<div class="seg">${items.map(([v,t])=>`<button data-set="${name}:${v}" aria-pressed="${v===cur}">${t}</button>`).join("")}</div>`;
+const sw=(t,h)=>`<button class="sw" role="switch" aria-checked="${S.on}" data-sw><span>${t}<small>${h}</small></span><i></i></button>`;
+const pages={
+ app:()=>'<div class="body page"><i></i><i></i><i></i><i></i><i></i></div>',
+ set:()=>`<div class="body"><div class="set"><h2>Ajustes</h2>${sw("Bloquear Lente con una clave","La pide al abrir la app. Para apagarlo también hace falta.")}
+ ${S.on?`<div class="row"><button class="pill" data-go="make">Cambiar clave</button><button class="pill" data-go="lock">Bloquear ahora</button></div><span>Bloquear sola si no usas Lente</span><div class="row">${["Nunca","5 min","15 min","1 hora"].map(t=>`<button class="pill ${t===S.after?"p":""}" data-set="after:${t}">${t}</button>`).join("")}</div><p>Mientras está bloqueada, las cuentas siguen iniciadas y los avisos solo dicen qué cuenta tiene novedades.</p>`:""}
+ <p>Evita que otra persona abra tus cuentas desde Lente. No cifra tus datos: no protege de un virus ni de alguien que copie los archivos desde tu usuario de Windows.</p></div></div>`,
+ make:()=>`<div class="body"><form class="set" data-form="make"><h2>Crea tu clave</h2>${seg("kind",[["pin","PIN"],["pass","Contraseña"]],S.kind)}
+ <label>${S.kind==="pin"?"PIN, al menos 4 números":"Contraseña, al menos 8 caracteres"}<span class="key"><input id="n1" type="password" autocomplete="off" ${S.kind==="pin"?'inputmode="numeric"':""}></span></label>
+ <label>${S.kind==="pin"?"Repítelo":"Repítela"}<span class="key"><input id="n2" type="password" autocomplete="off"></span></label><p class="msg" role="alert">${S.err}</p>
+ <p>Lente no guarda la clave y nadie puede recuperarla. Si la olvidas, tendrás que iniciar sesión otra vez en cada cuenta.</p>
+ <div class="row"><button class="pill p">Activar bloqueo</button><button type="button" class="pill" data-go="set">Cancelar</button></div></form></div>`,
+ lost:()=>`<div class="cover wide">${logo(52)}<h2>¿Olvidaste la clave?</h2><p>La clave no se puede recuperar. Para entrar sin ella, Lente borra las sesiones guardadas. Esto no se puede deshacer.</p><p>Tus cuentas siguen en la lista, con su nombre y su foto. Tendrás que iniciar sesión otra vez en cada una.</p><div class="row" style="justify-content:center"><button class="pill p" data-go="lock">Volver</button><button class="pill d" data-wipe>Borrar sesiones y entrar</button></div></div>`};
+function draw(bad){
+ document.body.className=S.dark?"":"light";
+ $("how").textContent=OPT[S.opt][1];
+ $("opt").innerHTML=Object.entries(OPT).map(([k,v])=>`<button data-set="opt:${k}" aria-pressed="${k===S.opt}">${v[0]}</button>`).join("");
+ $("scr").innerHTML=Object.entries(SCR).map(([k,v])=>`<button data-go="${k}" aria-pressed="${k===S.scr}">${v}</button>`).join("");
+ $("thm").innerHTML=[["",  "Claro"],["1","Oscuro"]].map(([k,v])=>`<button data-set="dark:${k}" aria-pressed="${!!k===S.dark}">${v}</button>`).join("");
+ const full=S.scr==="lock"||S.scr==="lost";
+ $("win").innerHTML=`<div class="cap"><span class="l">${logo(30)}</span>Lente<span class="end" aria-hidden="true"><span>—</span><span>▢</span><span>✕</span></span></div>`+(S.scr==="lock"?cover(bad):(full?"":rail())+pages[S.scr]())+(S.scr==="lock"&&S.toast?`<button class="toast" data-toast>${av(ACC[0])}<span><b>Tienda</b>Tienes novedades</span></button>`:"");
+ const f=$("k")||$("n1");f&&!f.disabled&&f.focus({preventScroll:true});
+}
+document.addEventListener("click",e=>{
+ const b=e.target.closest("button");if(!b)return;const d=b.dataset;
+ if(d.go)go(d.go);
+ else if(d.set){const [k,v]=d.set.split(":");S[k]=k==="dark"?!!v:v;S.err="";S.typed="";draw()}
+ else if("sw" in d){S.on?S.on=false:S.scr="make";draw()}
+ else if("wipe" in d){clearInterval(timer);Object.assign(S,{on:false,tries:0,wait:0});go("app")}
+ else if("toast" in d){S.toast=false;S.acc=0;draw()}
+ else if(d.acc){S.acc=+d.acc;if(S.scr!=="lock")S.scr="app";draw()}
+ else if(d.n)press(d.n);
+});
+function press(n){if(S.wait)return;if(n==="ok")return enter();S.err="";S.typed=n==="x"?S.typed.slice(0,-1):(S.typed+n).slice(0,12);draw()}
+document.addEventListener("submit",e=>{e.preventDefault();
+ if(e.target.dataset.form==="enter"){S.typed=$("k").value;return enter()}
+ const a=$("n1").value,p=S.kind==="pin";
+ S.err=p&&!/^\d{4,}$/.test(a)?"El PIN lleva al menos 4 números, sin letras.":!p&&a.length<8?"Escribe al menos 8 caracteres.":a!==$("n2").value?"No coinciden.":"";
+ if(S.err)draw();else{S.on=true;go("set")}
+});
+document.addEventListener("keydown",e=>{
+ if(e.ctrlKey&&e.key.toLowerCase()==="l"&&S.scr!=="lock"){e.preventDefault();return go("lock")}
+ if(S.opt!=="c"||S.scr!=="lock"||e.ctrlKey||e.altKey)return;
+ if(/^\d$/.test(e.key))press(e.key);else if(e.key==="Backspace")press("x");else if(e.key==="Enter"&&document.activeElement.tagName!=="BUTTON")enter();
+});
+draw();
+}</script>
+</body>
+</html>

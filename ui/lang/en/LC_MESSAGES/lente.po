@@ -431,3 +431,93 @@ msgstr "Private notices"
 
 msgid "Solo el nombre y la foto de la cuenta, sin quién escribió ni el mensaje"
 msgstr "Only the name and the photo of the account, not who wrote nor the message"
+
+msgid "Crea tu clave"
+msgstr "Create your key"
+
+msgid "Cambia tu clave"
+msgstr "Change your key"
+
+msgid "Quita el bloqueo"
+msgstr "Remove the lock"
+
+msgid "Clave actual"
+msgstr "Current key"
+
+msgid "Contraseña"
+msgstr "Password"
+
+msgid "Al menos 8 caracteres"
+msgstr "At least 8 characters"
+
+msgid "Al menos 4 números"
+msgstr "At least 4 numbers"
+
+msgid "Clave nueva"
+msgstr "New key"
+
+msgid "Otra vez"
+msgstr "Again"
+
+msgid "Lente no guarda la clave y nadie puede recuperarla. Si la olvidas, tendrás que iniciar sesión otra vez en cada cuenta."
+msgstr "Lente does not store the key, and nobody can recover it. If you forget it, you will have to sign in again to each account."
+
+msgid "Activar bloqueo"
+msgstr "Turn on the lock"
+
+msgid "Quitar bloqueo"
+msgstr "Remove the lock"
+
+msgid "¿Olvidaste la clave?"
+msgstr "Forgot the key?"
+
+msgid "Lente está bloqueada"
+msgstr "Lente is locked"
+
+msgid "PIN o contraseña"
+msgstr "PIN or password"
+
+msgid "Desbloquear"
+msgstr "Unlock"
+
+msgid "Demasiados intentos. Espera {} s."
+msgstr "Too many tries. Wait {} s."
+
+msgid "Olvidé la clave"
+msgstr "I forgot the key"
+
+msgid "La clave no se puede recuperar. Para entrar sin ella, Lente borra las sesiones guardadas. Esto no se puede deshacer."
+msgstr "The key cannot be recovered. To get in without it, Lente deletes the saved sessions. This cannot be undone."
+
+msgid "Tus cuentas siguen en la lista, con su nombre y su foto. Tendrás que iniciar sesión otra vez en cada una."
+msgstr "Your accounts stay in the list, with their name and photo. You will have to sign in again to each one."
+
+msgid "Borrando las sesiones..."
+msgstr "Deleting the sessions..."
+
+msgid "Volver"
+msgstr "Back"
+
+msgid "Borrar sesiones y entrar"
+msgstr "Delete sessions and get in"
+
+msgid "Bloquear Lente con una clave"
+msgstr "Lock Lente with a key"
+
+msgid "La pide al abrir la app"
+msgstr "It asks for it when the app opens"
+
+msgid "Cambiar clave"
+msgstr "Change key"
+
+msgid "Bloquear ahora (Ctrl + L)"
+msgstr "Lock now (Ctrl + L)"
+
+msgid "Bloquear sola si no usas Lente"
+msgstr "Lock by itself when you do not use Lente"
+
+msgid "Evita que otra persona abra tus cuentas desde Lente. No cifra tus datos: no protege de un virus ni de alguien que copie los archivos desde tu usuario de Windows."
+msgstr "Keeps other people from opening your accounts with Lente. It does not encrypt your data: it does not protect against a virus, or against someone who copies the files from your Windows user."
+
+msgid "Bloquear"
+msgstr "Lock"

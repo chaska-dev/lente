@@ -17,7 +17,7 @@ use slint::{
         EventResult, WinitWindowAccessor,
         winit::{
             event::WindowEvent,
-            keyboard::{Key, NamedKey},
+            keyboard::{Key, KeyCode, NamedKey, PhysicalKey},
             platform::windows::{CornerPreference, WindowExtWindows},
             window::{Theme as WindowTheme, Window},
         },
@@ -27,13 +27,16 @@ use url::Url;
 use wry::WebContext;
 
 use crate::{
-    browser::{self, Area, Message, NewWindow, Page, PageEvents, PageOptions, Placement},
+    browser::{
+        self, Area, Message, NewWindow, OwnWindow, Page, PageEvents, PageOptions, Placement,
+    },
     config::{
         Account, AccountDraft, Config, Corner, GroupColor, GroupStyle, LogoSource, Place, Row,
         Sound, Theme, ViewMode, parse_url,
     },
     language::{self, Language, tr},
     links::{self, Target},
+    lock::{self, Lock},
     menu::{self, Menu},
     notice::{self, MAX_NOTICES, Notice},
     picture::{self, Crop, Kind, Original, Picture},
@@ -41,8 +44,9 @@ use crate::{
     split::{Division, EMPTY, MAX_PAGES, Rect, Split},
     ui::{
         AccountForm, CornerChoice, DividerView, Drag, DropPlace, GroupForm, GroupItem, GroupMember,
-        LanguageChoice, ListRow, Logic, LogoKind, MainWindow, MenuAction, MenuWindow, Mini,
-        NoticeWindow, PageDivision, PaneView, Panel, RowKind, Sites, ThemeChoice, UpdateState,
+        KeyTask, LanguageChoice, ListRow, Logic, LogoKind, MainWindow, MenuAction, MenuWindow,
+        Mini, NoticeWindow, PageDivision, PaneView, Panel, RowKind, Sites, ThemeChoice,
+        UpdateState,
     },
     update::{self, Release},
 };
@@ -169,6 +173,18 @@ struct App {
     /// The logo chosen in the open form.
     new_logo: Option<Picture>,
     dark: bool,
+    /// The accounts are out of sight until the user writes the key.
+    locked: bool,
+    /// No key is checked before.
+    wait_until: Option<Instant>,
+    /// The last time the user did something in Lente.
+    last_used: Instant,
+    /// The windows of the pages that were hidden when Lente was locked.
+    covered: Vec<OwnWindow>,
+    /// The process of the last page that opened.
+    engine: Option<u32>,
+    /// The page that is deleting the session of an account whose key was forgotten.
+    wiper: Option<Page>,
     /// The new version, once found.
     release: Option<Release>,
     /// The new program, once downloaded.
@@ -186,6 +202,8 @@ pub fn run(data_dir: PathBuf, config: Config) -> Result<Option<PathBuf>, Platfor
     window.set_version(env!("CARGO_PKG_VERSION").into());
     window.set_data_path(data_dir.display().to_string().into());
 
+    let locked = config.lock.is_some();
+    let wait = config.lock.as_ref().map(Lock::wait).unwrap_or_default();
     let ids = || config.accounts.iter().map(|account| account.id);
     let photos = ids()
         .filter_map(|id| Some((id, Picture::load(&data_dir, Kind::Photo, id)?.to_slint())))
@@ -228,6 +246,12 @@ pub fn run(data_dir: PathBuf, config: Config) -> Result<Option<PathBuf>, Platfor
             own_logos,
             new_logo: None,
             dark: false,
+            locked,
+            wait_until: Some(Instant::now() + wait),
+            last_used: Instant::now(),
+            covered: Vec::new(),
+            engine: None,
+            wiper: None,
             release: None,
             downloaded: None,
             restart: None,
@@ -235,6 +259,9 @@ pub fn run(data_dir: PathBuf, config: Config) -> Result<Option<PathBuf>, Platfor
     });
     connect(&window, &app);
     app.borrow_mut().apply_theme();
+    if locked {
+        app.borrow().show_lock();
+    }
     app.borrow().refresh_list();
     // The system window does not exist until the event loop runs.
     let ready = app.clone();
@@ -251,7 +278,11 @@ pub fn run(data_dir: PathBuf, config: Config) -> Result<Option<PathBuf>, Platfor
     let suspender = Timer::default();
     suspender.start(TimerMode::Repeated, SUSPEND_CHECK_INTERVAL, {
         let app = app.clone();
-        move || app.borrow_mut().suspend_idle(Instant::now())
+        move || {
+            let (mut app, now) = (app.borrow_mut(), Instant::now());
+            app.suspend_idle(now);
+            app.lock_unused(now);
+        }
     });
 
     let watcher = Timer::default();
@@ -278,6 +309,7 @@ pub fn run(data_dir: PathBuf, config: Config) -> Result<Option<PathBuf>, Platfor
     // Pages are children of the window, so they go first.
     app.notices.clear();
     app.pages.clear();
+    app.wiper = None;
     Ok(app.restart.take())
 }
 
@@ -324,6 +356,12 @@ fn connect(window: &MainWindow, app: &Rc<RefCell<App>>) {
     on!(on_set_logo_place, set_logo_place, place);
     on!(on_set_notice_place, set_notice_place, place);
     on!(on_set_private_notices, set_private_notices, private);
+    on!(on_lock, lock);
+    on!(on_unlock, unlock, key);
+    on!(on_wipe, wipe);
+    on!(on_open_key_form, open_key_form, task);
+    on!(on_save_key, save_key, task, current, key, repeated, is_password);
+    on!(on_set_lock_minutes, set_lock_minutes, minutes);
     on!(on_set_inside, set_inside, index, inside);
     on!(on_update, update);
     on!(on_dismiss_update, dismiss_update);
@@ -411,6 +449,18 @@ fn connect(window: &MainWindow, app: &Rc<RefCell<App>>) {
         }
         if let WindowEvent::KeyboardInput { event, .. } = event
             && event.state.is_pressed()
+            && event.physical_key == PhysicalKey::Code(KeyCode::KeyL)
+            && browser::is_ctrl_pressed()
+        {
+            let app = app.clone();
+            Timer::single_shot(Duration::ZERO, move || {
+                if let Some(app) = app.upgrade() {
+                    app.borrow_mut().lock();
+                }
+            });
+        }
+        if let WindowEvent::KeyboardInput { event, .. } = event
+            && event.state.is_pressed()
             && event.logical_key == Key::Named(NamedKey::Escape)
             && let Some(window) = weak_window.upgrade()
             && window.global::<Drag>().get_active()
@@ -467,13 +517,17 @@ impl App {
 
     /// With several pages, the keyboard goes to the active one.
     fn focus_page(&self) {
-        if self.split.pages.len() > 1 {
+        if self.split.pages.len() > 1 && !self.locked {
             self.with_selected_page(Page::focus);
         }
     }
 
     /// Shows the accounts of the division. The suspended ones wait for the user to start them.
     fn show_page(&mut self) {
+        if self.locked {
+            // The pages come back with the key.
+            return self.refresh_list();
+        }
         self.close_crop();
         self.window.set_panel(Panel::Page);
         self.window.set_error(Default::default());
@@ -662,6 +716,15 @@ impl App {
                 }
             });
         };
+        let this = self.this.clone();
+        let on_lock = move || {
+            let Some(app) = this.upgrade() else { return false };
+            let has_lock = app.try_borrow().is_ok_and(|app| app.config.lock.is_some());
+            if has_lock {
+                Timer::single_shot(Duration::ZERO, move || app.borrow_mut().lock());
+            }
+            has_lock
+        };
         let events = PageEvents {
             on_logo: Box::new(on_logo),
             on_focus: Box::new(on_focus),
@@ -669,6 +732,7 @@ impl App {
             on_new_window: Box::new(on_new_window),
             on_message: Box::new(on_message),
             on_title: Box::new(on_title),
+            on_lock: Box::new(on_lock),
         };
         let page = self
             .window
@@ -679,6 +743,7 @@ impl App {
                 "the window is not ready yet",
                 "a janela ainda não está pronta",
             ]))??;
+        self.engine = page.engine();
         if self.never_opened.remove(&id) && account.notices {
             // Without it, the site asks later.
             let _ = page.allow_messages(&account.url);
@@ -701,6 +766,9 @@ impl App {
 
     /// A page asked for another window. The links that the user opens go where they belong.
     fn new_window(&mut self, from: i32, window: NewWindow) {
+        if self.locked {
+            return;
+        }
         let url = window.url.clone();
         if !window.by_user || window.is_popup || !matches!(url.scheme(), "http" | "https") {
             return self.open_window(window);
@@ -762,12 +830,18 @@ impl App {
     /// Whether the messages of an account are announced now. Those of a page that the user is
     /// looking at are not.
     fn announces(&self, id: i32) -> bool {
-        let is_seen = self.split.contains(id)
+        let is_seen = !self.locked
+            && self.split.contains(id)
             && self.window.get_panel() == Panel::Page
             && notice::is_in_front(&self.window);
         self.config.notices != Corner::Hidden
             && self.config.get(id).is_some_and(|account| account.notices)
             && !is_seen
+    }
+
+    /// Whether the notices only tell which account has something new.
+    fn hides_messages(&self) -> bool {
+        self.config.private_notices || self.locked
     }
 
     /// A page announced a message. Its picture comes first, and then it is shown.
@@ -788,7 +862,7 @@ impl App {
             });
         };
         let page = self.pages.get(&id).map(|loaded| &loaded.page);
-        match page.filter(|_| !address.is_empty() && !self.config.private_notices) {
+        match page.filter(|_| !address.is_empty() && !self.hides_messages()) {
             // If the call fails, the message goes with it. WebView2 is then gone too.
             Some(page) => drop(page.picture(&address, NOTICE_PICTURE, show)),
             None => show(None),
@@ -865,7 +939,7 @@ impl App {
     ) {
         let account = self.config.get(id);
         let item = account.map(|account| self.account_row_at(account, NOTICE_PHOTO / LIST_PHOTO));
-        let is_private = self.config.private_notices;
+        let is_private = self.hides_messages();
         let (title, body, picture) = match is_private {
             true => (account.map_or("", |account| &account.name), something_new(), None),
             false => (title, body, picture),
@@ -1012,7 +1086,7 @@ impl App {
     /// Lets the pages rest while the window is minimized or covered.
     fn rest_unseen(&mut self, now: Instant) {
         // With no pages on screen there is nothing to save.
-        if self.pages.values().all(|loaded| loaded.hidden_since.is_some()) {
+        if self.locked || self.pages.values().all(|loaded| loaded.hidden_since.is_some()) {
             return;
         }
         let window = self.window.window().with_winit_window(browser::handle).flatten();
@@ -1482,28 +1556,227 @@ impl App {
         // WebView2 deletes a profile through one of its pages, so a suspended account needs one.
         let page = match self.pages.remove(&id) {
             Some(loaded) => loaded.page,
-            None => self
-                .window
-                .window()
-                .with_winit_window(|window| {
-                    let options = PageOptions {
-                        profile,
-                        url: "about:blank",
-                        mode: ViewMode::Desktop,
-                        placement: Placement::default(),
-                        dark: self.dark,
-                        sound: Sound::default(),
-                        messages_from: None,
-                    };
-                    Page::open(window, &mut self.context, options, PageEvents::ignored())
-                })
-                .ok_or(tr([
-                    "la ventana todavía no está lista",
-                    "the window is not ready yet",
-                    "a janela ainda não está pronta",
-                ]))??,
+            None => self.open_blank(profile)?,
         };
         page.delete_profile()
+    }
+
+    /// An empty page, out of sight, to act on a profile.
+    fn open_blank(&mut self, profile: &str) -> Result<Page, Box<dyn std::error::Error>> {
+        self.window
+            .window()
+            .with_winit_window(|window| {
+                let options = PageOptions {
+                    profile,
+                    url: "about:blank",
+                    mode: ViewMode::Desktop,
+                    placement: Placement::default(),
+                    dark: self.dark,
+                    sound: Sound::default(),
+                    messages_from: None,
+                };
+                Page::open(window, &mut self.context, options, PageEvents::ignored())
+            })
+            .ok_or(tr([
+                "la ventana todavía no está lista",
+                "the window is not ready yet",
+                "a janela ainda não está pronta",
+            ]))?
+    }
+
+    /// Takes the accounts out of sight until the user writes the key. Their pages stay loaded, so
+    /// they still tell about new messages.
+    fn lock(&mut self) {
+        if self.locked || self.config.lock.is_none() {
+            return;
+        }
+        self.locked = true;
+        self.close_crop();
+        self.menu = None;
+        self.notices.clear();
+        self.window.global::<Drag>().set_active(false);
+        self.drag = None;
+        self.window.set_arranging(false);
+        // Their idle time does not start: a suspended account would tell nothing.
+        let on_screen = self.pages.iter().filter(|(_, loaded)| loaded.hidden_since.is_none());
+        let stuck: Vec<i32> = on_screen
+            .filter(|(_, loaded)| loaded.page.hide().is_err())
+            .map(|(id, _)| *id)
+            .collect();
+        for id in stuck {
+            self.suspend(id);
+        }
+        self.covered = self.engine.map(OwnWindow::all).unwrap_or_default();
+        self.covered.iter().for_each(OwnWindow::hide);
+        self.window.set_error(Default::default());
+        self.window.set_panel(Panel::Page);
+        self.show_lock();
+        self.refresh_list();
+    }
+
+    fn show_lock(&self) {
+        self.window.set_lock_error(Default::default());
+        self.window.set_lock_wait(self.seconds_to_wait());
+        self.window.set_locked(true);
+    }
+
+    /// Locks Lente when the user has done nothing in it for a while.
+    fn lock_unused(&mut self, now: Instant) {
+        let idle = lock::idle_time();
+        if notice::is_in_front(&self.window) && idle < now - self.last_used {
+            self.last_used = now - idle;
+        }
+        if is_idle(Some(self.last_used), now, self.config.lock_after_minutes) {
+            self.lock();
+        }
+    }
+
+    fn seconds_to_wait(&self) -> i32 {
+        let left = self.wait_until.map(|until| until.saturating_duration_since(Instant::now()));
+        left.unwrap_or_default().as_secs_f32().ceil() as i32
+    }
+
+    /// Whether the key is right. Without a lock, any is.
+    fn check_key(&mut self, key: &str) -> bool {
+        if self.seconds_to_wait() > 0 {
+            return false;
+        }
+        let Some(lock) = &mut self.config.lock else { return true };
+        lock.count_try();
+        self.save();
+        let Some(lock) = &mut self.config.lock else { return true };
+        let opens = lock.opens(key);
+        self.wait_until = Some(Instant::now() + lock.wait());
+        if opens {
+            self.save();
+        }
+        opens
+    }
+
+    fn unlock(&mut self, key: slint::SharedString) {
+        if !self.locked || self.wiper.is_some() || key.is_empty() {
+            return;
+        }
+        if self.check_key(&key) {
+            return self.reveal();
+        }
+        self.window.set_lock_error(wrong_key().into());
+        self.window.set_lock_wait(self.seconds_to_wait());
+    }
+
+    /// Brings back what the lock took out of sight.
+    fn reveal(&mut self) {
+        self.locked = false;
+        self.last_used = Instant::now();
+        self.window.set_locked(false);
+        self.show_page();
+        self.focus_page();
+        self.covered.drain(..).for_each(|window| window.show());
+    }
+
+    /// The key was forgotten: deletes the sessions of every account, and then the lock.
+    fn wipe(&mut self) {
+        if !self.locked || self.window.get_wiping() {
+            return;
+        }
+        self.window.set_wiping(true);
+        self.window.set_lock_error(Default::default());
+        self.covered.drain(..).for_each(|window| window.close());
+        // An open page could save its session again.
+        self.pages.clear();
+        self.started.clear();
+        self.last_urls.clear();
+        self.refresh_list();
+        self.wipe_next(self.config.accounts.iter().map(|account| account.id).collect());
+    }
+
+    fn wipe_next(&mut self, mut ids: Vec<i32>) {
+        let Some(id) = ids.pop() else {
+            self.never_opened.extend(self.config.accounts.iter().map(|account| account.id));
+            self.config.lock = None;
+            self.wait_until = None;
+            self.save();
+            self.window.set_wiping(false);
+            return self.reveal();
+        };
+        let Some(profile) = self.config.get(id).map(Account::profile) else { return };
+        let this = self.this.clone();
+        let done = move |result: windows::core::Result<()>| {
+            // The page cannot be closed while it is telling this.
+            Timer::single_shot(Duration::ZERO, move || {
+                let Some(app) = this.upgrade() else { return };
+                let mut app = app.borrow_mut();
+                app.wiper = None;
+                match result {
+                    Ok(()) => app.wipe_next(ids),
+                    Err(error) => app.wipe_failed(&error.to_string()),
+                }
+            });
+        };
+        let started = self.open_blank(&profile).and_then(|page| {
+            page.clear_profile(done)?;
+            Ok(page)
+        });
+        match started {
+            Ok(page) => self.wiper = Some(page),
+            Err(error) => self.wipe_failed(&error.to_string()),
+        }
+    }
+
+    /// Lente stays locked: some session can still be there.
+    fn wipe_failed(&self, error: &str) {
+        let failed = tr([
+            "No se pudieron borrar las sesiones",
+            "Could not delete the sessions",
+            "Não foi possível apagar as sessões",
+        ]);
+        self.window.set_lock_error(format!("{failed}: {error}").into());
+        self.window.set_wiping(false);
+    }
+
+    fn open_key_form(&mut self, task: KeyTask) {
+        self.window.set_error(Default::default());
+        self.window.set_key_task(task);
+        self.window.set_panel(Panel::Key);
+    }
+
+    /// Creates, changes or removes the lock. The last two need the current key.
+    fn save_key(
+        &mut self,
+        task: KeyTask,
+        current: slint::SharedString,
+        key: slint::SharedString,
+        repeated: slint::SharedString,
+        is_password: bool,
+    ) {
+        if task != KeyTask::Remove
+            && let Some(problem) = lock::problem(&key, &repeated, is_password)
+        {
+            return self.window.set_error(problem.into());
+        }
+        if !self.check_key(&current) {
+            if self.seconds_to_wait() > 0 {
+                // Someone is guessing.
+                return self.lock();
+            }
+            return self.window.set_error(wrong_key().into());
+        }
+        if task == KeyTask::Remove {
+            self.config.lock = None;
+        } else {
+            match Lock::new(&key) {
+                Ok(lock) => self.config.lock = Some(lock),
+                Err(error) => return self.window.set_error(error.to_string().into()),
+            }
+        }
+        self.refresh_list();
+        self.open_settings();
+        self.save();
+    }
+
+    fn set_lock_minutes(&mut self, minutes: i32) {
+        self.config.lock_after_minutes = minutes.max(0) as u32;
+        self.save();
     }
 
     fn move_row(&mut self, id: i32, target: i32, place: DropPlace) {
@@ -1832,6 +2105,7 @@ impl App {
         self.window.set_notify_updates(self.config.notify_updates);
         self.window.set_notice_place(self.config.notices.into());
         self.window.set_private_notices(self.config.private_notices);
+        self.window.set_lock_minutes(self.config.lock_after_minutes as i32);
         self.window.set_panel(Panel::Settings);
     }
 
@@ -1857,8 +2131,10 @@ impl App {
     }
 
     fn refresh_list(&self) {
-        let rows: Vec<ListRow> =
-            self.config.rows().into_iter().map(|row| self.list_row(row)).collect();
+        self.window.set_has_lock(self.config.lock.is_some());
+        // While it is locked, the window knows nothing about the accounts.
+        let rows = if self.locked { Vec::new() } else { self.config.rows() };
+        let rows: Vec<ListRow> = rows.into_iter().map(|row| self.list_row(row)).collect();
         update(&self.window.get_rows(), rows, |rows| self.window.set_rows(rows));
         self.window.set_has_accounts(!self.config.accounts.is_empty());
         let groups = self.config.groups.iter().filter(|g| g.style == GroupStyle::Folder);
@@ -1868,7 +2144,8 @@ impl App {
         self.window.set_logo_place(self.config.site_logo.into());
 
         self.refresh_panes();
-        let selected = self.selected().and_then(|id| self.config.get(id));
+        let selected = self.selected().filter(|_| !self.locked);
+        let selected = selected.and_then(|id| self.config.get(id));
         self.window.set_selected(selected.map_or(0, |a| a.id));
         self.window.set_selected_name(selected.map_or("", |a| a.name.as_str()).into());
         self.window.set_selected_mobile(selected.is_some_and(|a| a.mode == ViewMode::Mobile));
@@ -1991,6 +2268,10 @@ impl App {
 
     /// Updates the bars and the lines of the pages, or their cards during a drag.
     fn refresh_panes(&self) {
+        if self.locked {
+            self.window.set_panes(Default::default());
+            return self.window.set_dividers(Default::default());
+        }
         let split = self.drag.as_ref().map_or(&self.split, |drag| &drag.preview);
         // During a drag the cards keep their order, so each one slides to its new place.
         let mut order = self.split.pages.clone();
@@ -2139,6 +2420,10 @@ impl From<Corner> for CornerChoice {
             Corner::Hidden => Self::Hidden,
         }
     }
+}
+
+fn wrong_key() -> &'static str {
+    tr(["Esa no es la clave.", "That is not the key.", "Essa não é a chave."])
 }
 
 /// What a notice tells when the message is not known, or is private.

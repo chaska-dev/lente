@@ -431,3 +431,93 @@ msgstr "Avisos privados"
 
 msgid "Solo el nombre y la foto de la cuenta, sin quién escribió ni el mensaje"
 msgstr "Só o nome e a foto da conta, sem quem escreveu nem a mensagem"
+
+msgid "Crea tu clave"
+msgstr "Crie sua chave"
+
+msgid "Cambia tu clave"
+msgstr "Mude sua chave"
+
+msgid "Quita el bloqueo"
+msgstr "Remova o bloqueio"
+
+msgid "Clave actual"
+msgstr "Chave atual"
+
+msgid "Contraseña"
+msgstr "Senha"
+
+msgid "Al menos 8 caracteres"
+msgstr "Pelo menos 8 caracteres"
+
+msgid "Al menos 4 números"
+msgstr "Pelo menos 4 números"
+
+msgid "Clave nueva"
+msgstr "Chave nova"
+
+msgid "Otra vez"
+msgstr "Outra vez"
+
+msgid "Lente no guarda la clave y nadie puede recuperarla. Si la olvidas, tendrás que iniciar sesión otra vez en cada cuenta."
+msgstr "O Lente não guarda a chave e ninguém pode recuperá-la. Se você a esquecer, terá que entrar de novo em cada conta."
+
+msgid "Activar bloqueo"
+msgstr "Ativar bloqueio"
+
+msgid "Quitar bloqueo"
+msgstr "Remover bloqueio"
+
+msgid "¿Olvidaste la clave?"
+msgstr "Esqueceu a chave?"
+
+msgid "Lente está bloqueada"
+msgstr "O Lente está bloqueado"
+
+msgid "PIN o contraseña"
+msgstr "PIN ou senha"
+
+msgid "Desbloquear"
+msgstr "Desbloquear"
+
+msgid "Demasiados intentos. Espera {} s."
+msgstr "Tentativas demais. Espere {} s."
+
+msgid "Olvidé la clave"
+msgstr "Esqueci a chave"
+
+msgid "La clave no se puede recuperar. Para entrar sin ella, Lente borra las sesiones guardadas. Esto no se puede deshacer."
+msgstr "A chave não pode ser recuperada. Para entrar sem ela, o Lente apaga as sessões salvas. Isso não pode ser desfeito."
+
+msgid "Tus cuentas siguen en la lista, con su nombre y su foto. Tendrás que iniciar sesión otra vez en cada una."
+msgstr "Suas contas continuam na lista, com o nome e a foto. Você terá que entrar de novo em cada uma."
+
+msgid "Borrando las sesiones..."
+msgstr "Apagando as sessões..."
+
+msgid "Volver"
+msgstr "Voltar"
+
+msgid "Borrar sesiones y entrar"
+msgstr "Apagar sessões e entrar"
+
+msgid "Bloquear Lente con una clave"
+msgstr "Bloquear o Lente com uma chave"
+
+msgid "La pide al abrir la app"
+msgstr "Ela é pedida ao abrir o app"
+
+msgid "Cambiar clave"
+msgstr "Mudar chave"
+
+msgid "Bloquear ahora (Ctrl + L)"
+msgstr "Bloquear agora (Ctrl + L)"
+
+msgid "Bloquear sola si no usas Lente"
+msgstr "Bloquear sozinho se você não usa o Lente"
+
+msgid "Evita que otra persona abra tus cuentas desde Lente. No cifra tus datos: no protege de un virus ni de alguien que copie los archivos desde tu usuario de Windows."
+msgstr "Evita que outra pessoa abra suas contas pelo Lente. Não criptografa seus dados: não protege de um vírus nem de alguém que copie os arquivos a partir do seu usuário do Windows."
+
+msgid "Bloquear"
+msgstr "Bloquear"

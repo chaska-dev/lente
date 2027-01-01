@@ -24,6 +24,7 @@ Gratis y de código abierto · Windows 10 y 11 de 64 bits · [Todas las versione
 - **Ligera.** La app usa unos 13 MB de memoria, más lo que pida cada página. Las cuentas que no miras se suspenden a los 5 minutos y conservan la sesión; tú eliges el tiempo. Solo vuelven a cargarse cuando aprietas Iniciar.
 - **Los links van a la cuenta correcta.** Un link de X se abre en tu cuenta de X. Si hay varias, un menú pregunta con cuál; si no hay ninguna, lo abre tu navegador. Ctrl + clic usa siempre el navegador.
 - **Mensajes en la esquina que elijas.** Un aviso muestra quién escribió, en qué cuenta y el mensaje. Haz clic para abrir la conversación. Si un sitio solo suena o cuenta los mensajes sin leer, el aviso dice únicamente que hay novedades. Para que WhatsApp muestre el mensaje, activa las notificaciones en sus propios ajustes. Con **Avisos privados**, en Ajustes, solo se ven el nombre y la foto que le pusiste a la cuenta. Las cuentas suspendidas no avisan.
+- **Bloqueo con PIN o contraseña**, si lo quieres. Lente la pide al abrir, al presionar Ctrl + L o tras un rato sin usarla. Mientras tanto no se ve ninguna cuenta.
 - **Sonido de cada cuenta.** Siléncialo o cambia su volumen, y ve cuáles están sonando.
 - **Lista a tu gusto.** Carpetas de colores, separaciones, foto propia y el logo del sitio en la esquina que prefieras.
 - **Tema claro u oscuro**, o el mismo de Windows.
@@ -58,7 +59,7 @@ Al actualizar se cambia solo el programa: tus cuentas y sesiones quedan como est
 
 ## Tus datos
 
-Todo queda en tu equipo, en `%LOCALAPPDATA%\Lente`. Lente no ve ni guarda tus contraseñas y no tiene servidor. Para saber si hay una versión nueva consulta GitHub al abrir y una vez al día; se apaga en Ajustes. Quien pueda abrir tu usuario de Windows puede abrir tus sesiones, igual que en un navegador. Las cookies se guardan cifradas con la protección de datos de Windows, ligada a tu usuario; eso no te protege de un virus que se ejecute en tu propia sesión.
+Todo queda en tu equipo, en `%LOCALAPPDATA%\Lente`. Lente no ve ni guarda tus contraseñas y no tiene servidor. Para saber si hay una versión nueva consulta GitHub al abrir y una vez al día; se apaga en Ajustes. Quien pueda abrir tu usuario de Windows puede abrir tus sesiones, igual que en un navegador. El bloqueo de Lente se lo impide a un curioso, pero no cifra los datos: no detiene a quien copie los archivos. Las cookies se guardan cifradas con la protección de datos de Windows, ligada a tu usuario; eso no te protege de un virus que se ejecute en tu propia sesión.
 
 SmartScreen, la protección de Microsoft contra sitios peligrosos, está activa y para eso puede consultar a Microsoft las direcciones que visitas.
 

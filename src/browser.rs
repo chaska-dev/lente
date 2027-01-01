@@ -13,26 +13,32 @@ use slint::winit_030::winit::{
 };
 use url::Url;
 use webview2_com::{
-    AddScriptToExecuteOnDocumentCreatedCompletedHandler,
-    CallDevToolsProtocolMethodCompletedHandler, DocumentTitleChangedEventHandler,
-    FaviconChangedEventHandler, FocusChangedEventHandler, GetFaviconCompletedHandler,
-    IsDocumentPlayingAudioChangedEventHandler,
+    AcceleratorKeyPressedEventHandler, AddScriptToExecuteOnDocumentCreatedCompletedHandler,
+    CallDevToolsProtocolMethodCompletedHandler, ClearBrowsingDataCompletedHandler,
+    DocumentTitleChangedEventHandler, FaviconChangedEventHandler, FocusChangedEventHandler,
+    GetFaviconCompletedHandler, IsDocumentPlayingAudioChangedEventHandler,
     Microsoft::Web::WebView2::Win32::{
-        COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG, COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS,
-        COREWEBVIEW2_PERMISSION_STATE_ALLOW, ICoreWebView2, ICoreWebView2_8, ICoreWebView2_13,
-        ICoreWebView2_15, ICoreWebView2_24, ICoreWebView2Deferral,
-        ICoreWebView2NewWindowRequestedEventArgs, ICoreWebView2Notification, ICoreWebView2Profile4,
-        ICoreWebView2Profile8,
+        COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN,
+        COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS, COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+        ICoreWebView2, ICoreWebView2_8, ICoreWebView2_13, ICoreWebView2_15, ICoreWebView2_24,
+        ICoreWebView2Deferral, ICoreWebView2NewWindowRequestedEventArgs, ICoreWebView2Notification,
+        ICoreWebView2Profile2, ICoreWebView2Profile4, ICoreWebView2Profile8,
     },
     NewWindowRequestedEventHandler, NotificationReceivedEventHandler,
     PermissionRequestedEventHandler, SetPermissionStateCompletedHandler, take_pwstr,
 };
 use windows::{
     Win32::{
-        Foundation::HWND,
+        Foundation::{HWND, LPARAM, WPARAM},
         Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn},
         System::Com::IStream,
-        UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL},
+        UI::{
+            Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_L, VK_MENU},
+            WindowsAndMessaging::{
+                EnumWindows, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, SW_HIDE,
+                SW_SHOWNA, ShowWindow, WM_CLOSE,
+            },
+        },
     },
     core::{BOOL, HSTRING, Interface, PWSTR},
 };
@@ -104,6 +110,8 @@ pub struct PageEvents {
     pub on_message: Box<dyn Fn(Message)>,
     /// The title of the page changed. Many sites put there how many messages wait.
     pub on_title: Box<dyn Fn(String)>,
+    /// The user pressed Ctrl + L in the page. Tells whether that locks Lente.
+    pub on_lock: Box<dyn Fn() -> bool>,
 }
 
 /// A notification of a page.
@@ -168,6 +176,7 @@ impl PageEvents {
             on_new_window: Box::new(|_| {}),
             on_message: Box::new(|_| {}),
             on_title: Box::new(|_| {}),
+            on_lock: Box::new(|| false),
         }
     }
 }
@@ -217,6 +226,7 @@ impl Page {
         page.watch_sound(events.on_sound)?;
         page.watch_new_windows(events.on_new_window)?;
         page.watch_title(events.on_title)?;
+        page.watch_keys(events.on_lock)?;
         if let Some(site) = messages_from {
             page.accept_messages(site)?;
         }
@@ -292,6 +302,27 @@ impl Page {
         }));
         let mut token = 0;
         unsafe { self.view.controller().add_GotFocus(&focused, &mut token)? };
+        Ok(())
+    }
+
+    fn watch_keys(&self, on_lock: impl Fn() -> bool + 'static) -> Result<(), Error> {
+        let pressed = AcceleratorKeyPressedEventHandler::create(Box::new(move |_, event| {
+            let Some(event) = event else { return Ok(()) };
+            let (mut kind, mut key) = (Default::default(), 0);
+            unsafe {
+                event.KeyEventKind(&mut kind)?;
+                event.VirtualKey(&mut key)?;
+            }
+            let is_lock = kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+                && key == u32::from(VK_L.0)
+                && is_ctrl_pressed();
+            if is_lock && on_lock() {
+                unsafe { event.SetHandled(true)? };
+            }
+            Ok(())
+        }));
+        let mut token = 0;
+        unsafe { self.view.controller().add_AcceleratorKeyPressed(&pressed, &mut token)? };
         Ok(())
     }
 
@@ -572,6 +603,34 @@ impl Page {
         query().unwrap_or(false)
     }
 
+    /// Deletes what the sites of the profile saved, such as the sessions. The page must stay open
+    /// until `done` is called.
+    pub fn clear_profile(
+        &self,
+        done: impl FnOnce(windows::core::Result<()>) + 'static,
+    ) -> Result<(), Error> {
+        let cleared = ClearBrowsingDataCompletedHandler::create(Box::new(|result| {
+            done(result);
+            Ok(())
+        }));
+        unsafe {
+            self.view
+                .webview()
+                .cast::<ICoreWebView2_13>()?
+                .Profile()?
+                .cast::<ICoreWebView2Profile2>()?
+                .ClearBrowsingDataAll(&cleared)?;
+        }
+        Ok(())
+    }
+
+    /// The process behind the pages, which they share.
+    pub fn engine(&self) -> Option<u32> {
+        let mut process = 0;
+        unsafe { self.view.webview().BrowserProcessId(&mut process) }.ok()?;
+        Some(process)
+    }
+
     /// Deletes every cookie and file of the profile. Closes the page.
     pub fn delete_profile(self) -> Result<(), Error> {
         unsafe {
@@ -584,6 +643,47 @@ impl Page {
         }
         Ok(())
     }
+}
+
+/// A window that a page opened apart from Lente. It can be gone at any moment, and then nothing
+/// happens.
+pub struct OwnWindow(HWND);
+
+impl OwnWindow {
+    /// The ones that the pages of an engine have open, such as those to sign in.
+    pub fn all(engine: u32) -> Vec<Self> {
+        unsafe extern "system" fn add(window: HWND, search: LPARAM) -> BOOL {
+            let (engine, found) = unsafe { &mut *(search.0 as *mut (u32, Vec<OwnWindow>)) };
+            let mut process = 0;
+            unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
+            if process == *engine && unsafe { IsWindowVisible(window) }.as_bool() {
+                found.push(OwnWindow(window));
+            }
+            true.into()
+        }
+        let mut search = (engine, Vec::new());
+        // On failure there are fewer, or none.
+        let _ = unsafe { EnumWindows(Some(add), LPARAM(&raw mut search as isize)) };
+        search.1
+    }
+
+    pub fn hide(&self) {
+        let _ = unsafe { ShowWindow(self.0, SW_HIDE) };
+    }
+
+    pub fn show(&self) {
+        let _ = unsafe { ShowWindow(self.0, SW_SHOWNA) };
+    }
+
+    pub fn close(&self) {
+        let _ = unsafe { PostMessageW(Some(self.0), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+/// Ctrl without Alt: both together write other characters.
+pub fn is_ctrl_pressed() -> bool {
+    let is_pressed = |key| unsafe { GetAsyncKeyState(key) } < 0;
+    is_pressed(i32::from(VK_CONTROL.0)) && !is_pressed(i32::from(VK_MENU.0))
 }
 
 /// How Windows knows the window.
@@ -606,7 +706,7 @@ fn remove_script(webview: &ICoreWebView2, id: &str) -> windows::core::Result<()>
     unsafe { webview.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(id)) }
 }
 
-fn from_hex(text: &str) -> Option<Vec<u8>> {
+pub fn from_hex(text: &str) -> Option<Vec<u8>> {
     let digit = |byte: u8| char::from(byte).to_digit(16);
     text.as_bytes()
         .chunks(2)

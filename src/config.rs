@@ -9,10 +9,14 @@ use std::{
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::language::{Language, tr};
+use crate::{
+    language::{Language, tr},
+    lock::Lock,
+};
 
 const FILE_NAME: &str = "config.json";
 const DEFAULT_SUSPEND_MINUTES: u32 = 5;
+const DEFAULT_LOCK_MINUTES: u32 = 15;
 const FULL_VOLUME: u8 = 100;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -227,12 +231,22 @@ pub struct Config {
     /// The notices only tell which account has something new, not who wrote nor what.
     #[serde(default)]
     pub private_notices: bool,
+    /// Without it, Lente asks for no key.
+    #[serde(default)]
+    pub lock: Option<Lock>,
+    /// Minutes without using Lente before it locks. Zero disables it.
+    #[serde(default = "lock_minutes")]
+    pub lock_after_minutes: u32,
     /// Look for new versions without being asked, and announce them.
     #[serde(default = "yes")]
     pub notify_updates: bool,
     /// The version whose announcement the user closed.
     #[serde(default)]
     pub skipped_version: Option<String>,
+}
+
+fn lock_minutes() -> u32 {
+    DEFAULT_LOCK_MINUTES
 }
 
 fn yes() -> bool {
@@ -252,6 +266,8 @@ impl Default for Config {
             site_logo: Corner::default(),
             notices: Corner::default(),
             private_notices: false,
+            lock: None,
+            lock_after_minutes: DEFAULT_LOCK_MINUTES,
             notify_updates: true,
             skipped_version: None,
         }
